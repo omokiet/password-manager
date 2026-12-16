@@ -4,7 +4,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_fs::FsExt;
 use crate::vault_files::{open_recovering, replace_synced, restore, snapshot, write_synced};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -47,12 +47,6 @@ impl AppState {
     }
 }
 
-fn get_salt_path(vault_path: &PathBuf) -> PathBuf {
-    let mut path = vault_path.clone();
-    path.set_extension("salt");
-    path
-}
-
 fn resolve_vault_path(app: &AppHandle) -> Result<PathBuf> {
     let data_dir = app
         .path()
@@ -71,41 +65,55 @@ pub fn check_vault_exists(app: AppHandle) -> Result<bool> {
     Ok(path.exists())
 }
 
-#[tauri::command]
-pub fn create_vault(password: &str, app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+pub fn create_vault_at(password: &str, path: &Path, state: &AppState) -> Result<()> {
     if password.len() < 8 {
         return Err(AppError::CryptoError(
             "Mật khẩu phải từ 8 ký tự trở lên".into(),
         ));
     }
 
-    let path = resolve_vault_path(&app)?;
     let mut guard = state.lock_db()?;
     if path.try_exists().map_err(file_error)? || guard.is_some() {
         return Err(AppError::VaultAlreadyExists);
     }
 
     let salt = generate_salt();
-    let salt_path = get_salt_path(&path);
-    fs::write(&salt_path, &salt)
-        .map_err(|e| AppError::DatabaseError(format!("Không thể lưu salt: {}", e)))?;
-
     let key = derive_key(password, &salt)?;
+    db_create_vault(path, key.as_ref())?;
 
-    db_create_vault(&path, key.as_ref())?;
+    let conn = match db_open_vault(path, key.as_ref()) {
+        Ok(conn) => conn,
+        Err(err) => {
+            let _ = fs::remove_file(path);
+            return Err(err);
+        }
+    };
 
-    let conn = db_open_vault(&path, key.as_ref())?;
+    let salt_path = path.with_extension("salt");
+    if let Err(err) = replace_synced(&salt_path, salt.as_bytes()) {
+        drop(conn);
+        let _ = fs::remove_file(path);
+        return Err(err);
+    }
 
     *guard = Some(conn);
     Ok(())
 }
 
 #[tauri::command]
-pub fn unlock_vault(password: &str, app: AppHandle, state: State<'_, AppState>) -> Result<()> {
-    let path = resolve_vault_path(&app)?;
+pub fn create_vault(password: &str, app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    create_vault_at(password, &resolve_vault_path(&app)?, &state)
+}
+
+pub fn unlock_vault_at(password: &str, path: &Path, state: &AppState) -> Result<()> {
     let mut guard = state.lock_db()?;
-    *guard = Some(open_recovering(&path, password)?);
+    *guard = Some(open_recovering(path, password)?);
     Ok(())
+}
+
+#[tauri::command]
+pub fn unlock_vault(password: &str, app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    unlock_vault_at(password, &resolve_vault_path(&app)?, &state)
 }
 
 #[tauri::command]
@@ -114,12 +122,11 @@ pub fn lock_vault(state: State<'_, AppState>) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn change_master_password(
+pub fn change_master_password_at(
     old_password: &str,
     new_password: &str,
-    app: AppHandle,
-    state: State<'_, AppState>,
+    path: &Path,
+    state: &AppState,
 ) -> Result<()> {
     if new_password.len() < 8 {
         return Err(AppError::CryptoError(
@@ -127,16 +134,15 @@ pub fn change_master_password(
         ));
     }
 
-    let path = resolve_vault_path(&app)?;
-    let salt_path = get_salt_path(&path);
+    let salt_path = path.with_extension("salt");
 
-    let mut conn_guard = get_connection(&state)?;
+    let mut conn_guard = get_connection(state)?;
     let old_salt = fs::read_to_string(&salt_path)
         .map_err(|_| AppError::DatabaseError("Không thể đọc file Salt cũ".into()))?;
 
     // 1. Verify old password
     let old_key = derive_key(old_password, &old_salt)?;
-    let _ = db_open_vault(&path, old_key.as_ref())
+    let _ = db_open_vault(path, old_key.as_ref())
         .map_err(|_| AppError::CryptoError("Mật khẩu cũ không chính xác".into()))?;
 
     // 2. Generate new salt and key
@@ -168,6 +174,16 @@ pub fn change_master_password(
     }
 
     Ok(())
+}
+
+#[tauri::command]
+pub fn change_master_password(
+    old_password: &str,
+    new_password: &str,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    change_master_password_at(old_password, new_password, &resolve_vault_path(&app)?, &state)
 }
 
 // ==========================================
@@ -463,7 +479,11 @@ async fn get_fresh_token(app: &AppHandle, state: &AppState) -> Result<Zeroizing<
 /// Hủy luồng chờ ủy quyền OAuth nếu người dùng bấm Hủy.
 #[tauri::command]
 pub fn gdrive_cancel_auth(state: State<'_, AppState>) -> Result<()> {
-    if let Some(flag) = state.auth_canceller.lock().unwrap().take() {
+    let mut guard = state
+        .auth_canceller
+        .lock()
+        .map_err(|_| AppError::OAuthError("Lỗi đồng bộ trạng thái OAuth".into()))?;
+    if let Some(flag) = guard.take() {
         flag.store(true, Ordering::Relaxed);
     }
     Ok(())

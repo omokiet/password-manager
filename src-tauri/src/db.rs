@@ -71,6 +71,8 @@ pub fn open_vault<P: AsRef<Path>>(path: P, key: &[u8]) -> Result<Connection> {
     conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'entries' HAVING count(*) = 1", [], |_| Ok(()))
         .map_err(|_| AppError::DatabaseError("Sai mật khẩu hoặc file hỏng".into()))?;
 
+    migrate_db(&conn)?;
+
     Ok(conn)
 }
 
@@ -88,33 +90,37 @@ fn open_connection<P: AsRef<Path>>(path: P, key: &[u8]) -> Result<Connection> {
     conn.execute_batch("PRAGMA busy_timeout = 5000;")
         .map_err(|e| AppError::DatabaseError(format!("Lỗi cấu hình busy_timeout: {}", e)))?;
 
-    // Thực hiện migration an toàn (Task 6)
-    let _ = migrate_db(&conn);
-
     Ok(conn)
 }
 
+fn exec_ignore_duplicate(conn: &Connection, sql: &str) -> Result<()> {
+    match conn.execute(sql, []) {
+        Ok(_) => Ok(()),
+        Err(rusqlite::Error::SqliteFailure(_, Some(msg)))
+            if msg.contains("duplicate column name") =>
+        {
+            Ok(())
+        }
+        Err(e) => Err(AppError::DatabaseError(format!("Lỗi migrate DB: {}", e))),
+    }
+}
+
 fn migrate_db(conn: &Connection) -> Result<()> {
-    // Bỏ qua lỗi nếu cột đã tồn tại trên DB cũ
-    let _ = conn.execute(
+    for sql in [
         "ALTER TABLE entries ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
-        [],
-    );
-    let _ = conn.execute(
         "ALTER TABLE entries ADD COLUMN password_history TEXT NOT NULL DEFAULT '[]'",
-        [],
-    );
-    let _ = conn.execute(
         "ALTER TABLE entries ADD COLUMN custom_fields TEXT NOT NULL DEFAULT '[]'",
-        [],
-    );
-    let _ = conn.execute(
+    ] {
+        exec_ignore_duplicate(conn, sql)?;
+    }
+    conn.execute(
         "CREATE TABLE IF NOT EXISTS app_settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         )",
         [],
-    );
+    )
+    .map_err(|e| AppError::DatabaseError(format!("Lỗi migrate bảng cấu hình: {}", e)))?;
     Ok(())
 }
 
@@ -152,6 +158,11 @@ pub fn add_entry(conn: &Connection, mut entry: PasswordEntry) -> Result<Password
     entry.created_at = get_current_timestamp();
     entry.updated_at = entry.created_at;
 
+    let password_history_json = serde_json::to_string(&entry.password_history)
+        .map_err(|e| AppError::DatabaseError(format!("Lỗi serialize lịch sử mật khẩu: {}", e)))?;
+    let custom_fields_json = serde_json::to_string(&entry.custom_fields)
+        .map_err(|e| AppError::DatabaseError(format!("Lỗi serialize trường tùy biến: {}", e)))?;
+
     conn.execute(
         "INSERT INTO entries (id, title, username, password, url, notes, category, created_at, updated_at, is_favorite, password_history, custom_fields) 
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
@@ -159,8 +170,8 @@ pub fn add_entry(conn: &Connection, mut entry: PasswordEntry) -> Result<Password
             entry.id, entry.title, entry.username, entry.password,
             entry.url, entry.notes, entry.category, entry.created_at, entry.updated_at,
             entry.is_favorite as i32,
-            serde_json::to_string(&entry.password_history).unwrap_or_else(|_| "[]".to_string()),
-            serde_json::to_string(&entry.custom_fields).unwrap_or_else(|_| "[]".to_string())
+            password_history_json,
+            custom_fields_json
         ],
     )
     .map_err(|e| AppError::DatabaseError(format!("Lỗi lưu entry: {}", e)))?;
@@ -172,27 +183,37 @@ pub fn add_entry(conn: &Connection, mut entry: PasswordEntry) -> Result<Password
 pub fn update_entry(conn: &Connection, mut entry: PasswordEntry) -> Result<PasswordEntry> {
     entry.updated_at = get_current_timestamp();
 
-    // Lấy thông tin history cũ (Task 6)
-    if let Ok((old_password, old_history_str)) = conn.query_row(
+    let (old_password, old_history_str) = match conn.query_row(
         "SELECT password, password_history FROM entries WHERE id = ?1",
         params![entry.id],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     ) {
-        if old_password != entry.password {
-            let mut history: Vec<crate::models::PasswordHistoryEntry> =
-                serde_json::from_str(&old_history_str).unwrap_or_default();
-            history.push(crate::models::PasswordHistoryEntry {
-                old_password,
-                changed_at: entry.updated_at,
-            });
-            if history.len() > 5 {
-                history.remove(0); // Chỉ giữ 5 bản ghi mới nhất
-            }
-            entry.password_history = history;
-        } else {
-            entry.password_history = serde_json::from_str(&old_history_str).unwrap_or_default();
+        Ok(row) => row,
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            return Err(AppError::DatabaseError("Không tìm thấy entry".into()));
+        }
+        Err(e) => {
+            return Err(AppError::DatabaseError(format!("Lỗi đọc entry cũ: {}", e)));
+        }
+    };
+
+    let mut history: Vec<crate::models::PasswordHistoryEntry> = serde_json::from_str(&old_history_str)
+        .map_err(|e| AppError::DatabaseError(format!("Lỗi dữ liệu lịch sử mật khẩu: {}", e)))?;
+    if old_password != entry.password {
+        history.push(crate::models::PasswordHistoryEntry {
+            old_password,
+            changed_at: entry.updated_at,
+        });
+        if history.len() > 5 {
+            history.remove(0); // Chỉ giữ 5 bản ghi mới nhất
         }
     }
+    entry.password_history = history;
+
+    let password_history_json = serde_json::to_string(&entry.password_history)
+        .map_err(|e| AppError::DatabaseError(format!("Lỗi serialize lịch sử mật khẩu: {}", e)))?;
+    let custom_fields_json = serde_json::to_string(&entry.custom_fields)
+        .map_err(|e| AppError::DatabaseError(format!("Lỗi serialize trường tùy biến: {}", e)))?;
 
     let rows_affected = conn.execute(
         "UPDATE entries 
@@ -202,8 +223,8 @@ pub fn update_entry(conn: &Connection, mut entry: PasswordEntry) -> Result<Passw
             entry.title, entry.username, entry.password, entry.url,
             entry.notes, entry.category, entry.updated_at, 
             entry.is_favorite as i32,
-            serde_json::to_string(&entry.password_history).unwrap_or_else(|_| "[]".to_string()),
-            serde_json::to_string(&entry.custom_fields).unwrap_or_else(|_| "[]".to_string()),
+            password_history_json,
+            custom_fields_json,
             entry.id
         ],
     )
@@ -237,6 +258,14 @@ pub fn get_all_entries(conn: &Connection) -> Result<Vec<PasswordEntry>> {
 
     let entry_iter = stmt
         .query_map([], |row| {
+            let history_str: String = row.get(10)?;
+            let fields_str: String = row.get(11)?;
+            let password_history = serde_json::from_str(&history_str).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(10, rusqlite::types::Type::Text, Box::new(e))
+            })?;
+            let custom_fields = serde_json::from_str(&fields_str).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(11, rusqlite::types::Type::Text, Box::new(e))
+            })?;
             Ok(PasswordEntry {
                 id: row.get(0)?,
                 title: row.get(1)?,
@@ -248,10 +277,8 @@ pub fn get_all_entries(conn: &Connection) -> Result<Vec<PasswordEntry>> {
                 created_at: row.get(7)?,
                 updated_at: row.get(8)?,
                 is_favorite: row.get::<_, i32>(9)? != 0,
-                password_history: serde_json::from_str(&row.get::<_, String>(10)?)
-                    .unwrap_or_default(),
-                custom_fields: serde_json::from_str(&row.get::<_, String>(11)?)
-                    .unwrap_or_default(),
+                password_history,
+                custom_fields,
             })
         })
         .map_err(|e| AppError::DatabaseError(e.to_string()))?;
@@ -270,10 +297,10 @@ mod tests {
     use crate::crypto::{derive_key, generate_salt};
     use std::fs;
 
-    fn get_temp_db_path(name: &str) -> String {
+    fn get_temp_db_path(name: &str) -> std::path::PathBuf {
         let uuid = uuid::Uuid::new_v4().to_string();
-        let path = format!("./{}_{}", uuid, name);
-        let _ = fs::remove_file(&path); // Dọn dẹp trước khi test
+        let path = std::env::temp_dir().join(format!("{}_{}", uuid, name));
+        let _ = fs::remove_file(&path);
         path
     }
 
@@ -291,7 +318,7 @@ mod tests {
         assert!(matches!(create_err, AppError::VaultAlreadyExists));
 
         // 3. Mở với đúng key phải thành công
-        assert!(open_vault(&path, key.as_ref()).is_ok());
+        drop(open_vault(&path, key.as_ref()).unwrap());
 
         // 4. Mở với sai key phải thất bại
         let wrong_key = derive_key("wrong_password", &salt).unwrap();
@@ -348,6 +375,42 @@ mod tests {
         assert!(delete_entry(&conn, &updated.id).is_ok());
         assert_eq!(get_all_entries(&conn).unwrap().len(), 0);
 
+        drop(conn);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn rejects_corrupt_json_columns_and_migration_errors() {
+        let path = get_temp_db_path("test_corrupt_json.db");
+        let key = vec![9u8; 32];
+        create_vault(&path, &key).unwrap();
+        let conn = open_vault(&path, &key).unwrap();
+
+        let saved = add_entry(&conn, PasswordEntry {
+            id: String::new(),
+            title: "Broken".into(),
+            username: "u".into(),
+            password: "p".into(),
+            url: "".into(),
+            notes: "".into(),
+            category: "General".into(),
+            created_at: 0,
+            updated_at: 0,
+            is_favorite: false,
+            password_history: vec![],
+            custom_fields: vec![],
+        }).unwrap();
+
+        conn.execute(
+            "UPDATE entries SET password_history = 'not-json' WHERE id = ?1",
+            params![saved.id],
+        ).unwrap();
+
+        assert!(get_all_entries(&conn).is_err());
+        assert!(update_entry(&conn, saved).is_err());
+        assert!(exec_ignore_duplicate(&conn, "INVALID SQL SYNTAX").is_err());
+
+        drop(conn);
         let _ = fs::remove_file(&path);
     }
 }

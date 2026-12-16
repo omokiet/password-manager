@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { PasswordEntry, CustomField, CustomFieldType } from '../../types';
 
@@ -36,6 +36,21 @@ export function useVault({ onLock }: UseVaultOptions) {
   const viewMode = viewHistory[viewHistory.length - 1];
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const clipboardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimers = () => {
+    if (clipboardTimerRef.current) {
+      clearTimeout(clipboardTimerRef.current);
+      clipboardTimerRef.current = null;
+    }
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearTimers(), []);
 
   const navigateTo = (view: 'vault' | 'settings' | 'health' | 'guide') => {
     if (viewMode === view) return;
@@ -102,6 +117,7 @@ export function useVault({ onLock }: UseVaultOptions) {
   }, []);
 
   const handleLock = async () => {
+    clearTimers();
     try {
       await invoke('lock_vault');
       onLock();
@@ -163,7 +179,9 @@ export function useVault({ onLock }: UseVaultOptions) {
     try {
       await navigator.clipboard.writeText(text);
       showToast('Đã copy vào clipboard');
-      setTimeout(() => {
+      if (clipboardTimerRef.current) clearTimeout(clipboardTimerRef.current);
+      clipboardTimerRef.current = setTimeout(() => {
+        clipboardTimerRef.current = null;
         navigator.clipboard.readText().then(current => {
           if (current === text) {
             navigator.clipboard.writeText('');
@@ -179,7 +197,11 @@ export function useVault({ onLock }: UseVaultOptions) {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast('');
+    }, 3000);
   };
 
   const handleAddCustomField = (type: CustomFieldType) => {
@@ -214,13 +236,32 @@ export function useVault({ onLock }: UseVaultOptions) {
     try {
       const contents = await invoke<string | null>('read_file_content');
       if (contents !== null) {
-        handleUpdateCustomField(index, { value: contents });
+        handleUpdateCustomField(
+          index,
+          contents.includes('\n') ? { value: contents, field_type: 'Multiline' } : { value: contents },
+        );
         showToast('Đã import file');
       }
     } catch (err) {
       console.error(err);
       showToast('Lỗi khi đọc file');
     }
+  };
+
+  const handleImportEntry = async (imported: Partial<PasswordEntry>) => {
+    await invoke('add_entry', {
+      entry: {
+        ...emptyEntry,
+        ...imported,
+        id: '',
+        is_favorite: false,
+        password_history: [],
+        custom_fields: [],
+        created_at: 0,
+        updated_at: 0,
+      },
+    });
+    await loadEntries();
   };
 
   const toggleCustomPassword = (id: string) => {
@@ -286,6 +327,7 @@ export function useVault({ onLock }: UseVaultOptions) {
     handleUpdateCustomField,
     handleRemoveCustomField,
     handleImportFile,
+    handleImportEntry,
     toggleCustomPassword,
     handleAddNew,
   };

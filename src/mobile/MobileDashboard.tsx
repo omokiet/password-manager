@@ -7,7 +7,6 @@ import HealthDashboard from '../components/HealthDashboard';
 import UserGuide from '../components/UserGuide';
 import QrTransferModal from '../components/QrTransferModal';
 import MobileBottomNav from './MobileBottomNav';
-import { invoke } from '@tauri-apps/api/core';
 
 interface Props {
   onLock: (notice?: string) => void;
@@ -39,11 +38,11 @@ export default function MobileDashboard({ onLock }: Props) {
     setDeleteConfirmId,
     categories,
     filtered,
-    loadEntries,
     clearVaultState,
     handleLock,
     handleDelete,
     copyToClipboard,
+    handleImportEntry,
     handleAddNew,
   } = vault;
 
@@ -97,20 +96,7 @@ export default function MobileDashboard({ onLock }: Props) {
           mode={qrModalConfig.mode}
           entry={qrModalConfig.entry}
           onClose={() => setQrModalConfig(null)}
-          onImportEntry={async (imported) => {
-            await invoke('add_entry', { 
-              entry: {
-                ...imported,
-                id: '',
-                is_favorite: false,
-                password_history: [],
-                custom_fields: [],
-                created_at: 0,
-                updated_at: 0,
-              } 
-            });
-            await loadEntries();
-          }}
+          onImportEntry={handleImportEntry}
         />
       )}
 

@@ -13,59 +13,13 @@ Bảng theo dõi các vấn đề kỹ thuật, lỗ hổng bảo mật, lỗi l
 | **1**  | **~~Đợt 1 — Khẩn cấp (Blocker / Vỡ tính năng)~~**              | ~~`#22`, `#21`, `#18`, `#19`~~                  | **P0 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-1-critical-bugs` (test pass).                                                                                                                                                                       |
 | **2**  | **~~Đợt 2 — Bảo mật IPC & Toàn vẹn Vault~~**                   | ~~`#13`, `#20`, `#12`~~                         | **P0 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-2-vault-integrity` (chống đọc/dump khi khóa & bật CSP, snapshot WAL nhất quán, phục hồi `salt.tmp` & kiểm tra backup). |
 | **3**  | **~~Đợt 3 — Bảo mật nâng cao & Logic Core~~**                  | ~~`#24`, `#23`, `#25`~~                         | **P1 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-3-security-core` (`StoredGoogleAuth` lưu trong `vault.db` + `Zeroize`, PIN QR CSPRNG, `Map` tránh `Object.prototype`). |
-| **4**  | **Đợt 4 — Độ ổn định, Test & Tinh gọn (Lean)** _(Ưu tiên tiếp theo)_ | `#26`, `#27`, `#28`, `#32`, `#30`, `#31`, `#29` | **P2 / P3**       | Sửa mất dòng `Multiline` (`#26`), bỏ nuốt lỗi DB (`#27`), dọn timer clipboard/toast (`#28`), tránh ghi salt sớm & panic mutex (`#32`), gỡ 6 dependency + code trùng (`#30`, `#31`) trước khi khóa chặt bằng bộ test thật (`#29`). |
+| **4**  | **~~Đợt 4 — Độ ổn định, Test & Tinh gọn (Lean)~~**               | ~~`#26`, `#27`, `#28`, `#32`, `#30`, `#31`, `#29`~~ | **P2 / P3 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-4-stability-lean` (hỗ trợ `Multiline`, bỏ nuốt lỗi `db.rs`, dọn timer `useVault`, sửa `create_vault` + `.lock()`, gỡ 6 package JS thừa, gom helper trùng lặp, bổ sung test & dọn file rác). |
 
 ---
 
-## Danh Sách Vấn Đề Đang Mở (Chưa Xử Lý — Xếp Theo Thứ Tự Xử Lý)
+## Danh Sách Vấn Đề Đang Mở
 
-### Mức độ P2: Bug Dữ Liệu Phụ, Nuốt Lỗi, Timer & Thiếu Kiểm Thử
-
-- [ ] **26. Kiểu trường tùy chỉnh `Multiline` thiếu UI `<textarea>` và nút tạo, làm dẹt dữ liệu nhiều dòng**
-  - **Vị trí:** `src-tauri/src/models.rs:L38-43`, `src/shared/components/EntryDetailForm.tsx:L195-250`, `src/shared/hooks/useVault.ts:L201-217`, `src-tauri/src/db.rs:L281`
-  - **Trạng thái:** CHƯA XỬ LÝ (P2 — Mất format dữ liệu).
-  - **Vấn đề:** Backend định nghĩa `CustomFieldType::Multiline` (như Recovery Codes), và `handleImportFile` cho phép import file `.txt`/`.pem`, nhưng `EntryDetailForm` chỉ xử lý `'Password'` và `'Text'`, ép mọi giá trị vào `<input type="text">` một dòng làm mất xuống dòng khi sửa.
-  - **Giải pháp:** Hỗ trợ render `<textarea>` và `whitespace-pre-wrap` cho `'Multiline'` (cùng nút thêm hoặc tự chuyển khi import file nhiều dòng), hoặc loại bỏ biến thể `Multiline` nếu không dùng.
-
-- [ ] **27. Nuốt lỗi `migrate_db` và `.unwrap_or_default()` JSON làm mất thầm lặng `password_history` / `custom_fields`**
-  - **Vị trí:** `src-tauri/src/db.rs:L80-100, L135-147, L204-207`
-  - **Trạng thái:** CHƯA XỬ LÝ (P2 — Nguy cơ mất metadata).
-  - **Vấn đề:** `update_entry` và `get_all_entries` dùng `serde_json::from_str(...).unwrap_or_default()`, nên nếu JSON bị hỏng sẽ lẳng lặng reset `password_history` về `[]` ở lần sửa tiếp theo. Tương tự `open_connection` bỏ qua toàn bộ lỗi từ `migrate_db` bằng `let _ =`.
-  - **Giải pháp:** Trả về `AppError::DatabaseError` khi parse JSON cột lỗi; trong `migrate_db` chỉ bỏ qua lỗi `"duplicate column"` của SQLite, còn lỗi khác trả về caller.
-
-- [ ] **28. Timer xóa clipboard 30s và ẩn toast 3s không được `clearTimeout` khi khóa Vault hoặc gọi liên tiếp**
-  - **Vị trí:** `src/shared/hooks/useVault.ts:L150-171`
-  - **Trạng thái:** CHƯA XỬ LÝ (P2 — Leak timer / UX bug).
-  - **Vấn đề:** `copyToClipboard` đặt `setTimeout(..., 30000)` nhưng không hủy khi `handleLock()` / auto-lock / unmount xảy ra, dẫn tới app vẫn gọi `navigator.clipboard.readText()` sau khi đã khóa. `showToast` cũng không hủy timer 3s cũ nên thông báo sau bị tắt sớm.
-  - **Giải pháp:** Lưu timer ID trong `useRef`, `clearTimeout` trước khi tạo timer mới và dọn dẹp khi unmount hoặc `handleLock`.
-
-- [ ] **29. Thiếu test cho luồng IPC `commands.rs`, OAuth nhiều kết nối, `useVault` và Cloud Restore**
-  - **Vị trí:** `src-tauri/tests/commands_test.rs`, `src-tauri/src/oauth.rs`, `src/shared/hooks/useVault.ts`, `src/components/__tests__/SettingsPanel.test.tsx`
-  - **Trạng thái:** CHƯA XỬ LÝ (P2 — Nợ kiểm thử).
-  - **Vấn đề:** `commands_test.rs` không gọi bất kỳ hàm nào trong `commands.rs` (tự khai báo `struct BackupData` giả để test). Chưa có test kiểm tra `create_vault`, `unlock_vault`, `change_master_password`, `export_backup`/`import_backup`, `listen_for_auth_code` khi trình duyệt gửi `/favicon.ico` trước, `useVault`, hoặc `confirmRestoreCloudBackup`.
-  - **Giải pháp:** Tách core logic khỏi `State<AppState>` để viết integration test Rust thật, thêm test OAuth gửi `/favicon.ico` + `/oauth/callback`, và viết Vitest cho `useVault` + cloud restore.
-
----
-
-### Mức độ P3: Tinh Gọn Code (Lean), Trùng Lặp & Dọn Dẹp Phụ
-
-- [ ] **30. Dependency và capability thừa: `tauri-plugin-fs` (`fs:default`), `clsx`, `date-fns`, `tailwind-merge`**
-  - **Vị trí:** `src-tauri/Cargo.toml:L37`, `src-tauri/src/lib.rs:L16`, `src-tauri/capabilities/default.json:L12`, `package.json:L18,20,21,27`
-  - **Trạng thái:** CHƯA XỬ LÝ (P3 — Bloat / Dư quyền).
-  - **Vấn đề:** Toàn bộ repo không có bất kỳ lời gọi hay import nào tới 5 package trên hoặc capability `fs:default` (đọc file đang đi qua custom command `read_file_content`).
-  - **Giải pháp:** Gỡ `tauri-plugin-fs` khỏi `Cargo.toml`/`lib.rs`, bỏ `"fs:default"` trong `default.json`, gỡ `@tauri-apps/plugin-fs`, `clsx`, `date-fns`, `tailwind-merge` khỏi `package.json`.
-
-- [ ] **31. Trùng lặp code: `getStrength`, serializer backup giữa `commands.rs`/`gdrive.rs`, và `onImportEntry` ở Desktop/Mobile**
-  - **Vị trí:** `src/components/SettingsPanel.tsx:L159-167` vs `src/components/HealthDashboard.tsx:L12-20`; `src-tauri/src/commands.rs:L263-288, L522-533` vs `src-tauri/src/gdrive.rs:L71-74`; `src/desktop/DesktopDashboard.tsx:L98-111` vs `src/mobile/MobileDashboard.tsx:L99-112`
-  - **Trạng thái:** CHƯA XỬ LÝ (P3 — Duplication).
-  - **Vấn đề:** Cùng logic chấm điểm mật khẩu, đóng gói JSON `.vaultbak`, và payload mặc định khi nhập entry từ QR bị nhân bản ở hai nơi, dễ lệch khi nâng cấp.
-  - **Giải pháp:** Gom `getStrength` vào `src/utils/`, dùng chung một struct & hàm `build_backup_json` giữa `commands.rs` và `gdrive.rs`, chuyển `importEntry` vào `useVault`.
-
-- [ ] **32. Ghi `.salt` / `.salt.tmp` trước khi validate khóa và `.lock().unwrap()` gây panic nếu mutex bị poison**
-  - **Vị trí:** `src-tauri/src/commands.rs:L78-90, L155-160, L202, L405`
-  - **Trạng thái:** CHƯA XỬ LÝ (P3 — Rác đĩa & Panic).
-  - **Vấn đề:** `change_master_password` băm 2 lần Argon2id 64MB và tạo `vault.salt.tmp` (`L155-156`) trước khi kiểm tra `get_connection(&state)?` (`L159`), để lại file rác nếu vault đang khóa; `create_vault` ghi `vault.salt` (`L80`) trước `db_create_vault` (`L85`); các chỗ `.lock().unwrap()` sẽ crash tiến trình nếu có panic trước đó làm poison mutex.
-  - **Giải pháp:** Kiểm tra `get_connection` trước khi hash/ghi file tạm, dọn `vault.salt` nếu `db_create_vault` thất bại, và map lỗi `.lock()` thành `AppError::DatabaseError`.
+_(Không còn hạng mục mở nào trong backlog P0–P3.)_
 
 ---
 
@@ -96,3 +50,10 @@ Bảng theo dõi các vấn đề kỹ thuật, lỗ hổng bảo mật, lỗi l
 - [x] **23. Mã PIN 4 số chia sẻ QR dùng `Math.random()` thay vì CSPRNG** (`src/components/QrTransferModal.tsx`, `src/components/__tests__/QrTransferModal.test.tsx`) — ĐÃ XỬ LÝ: Dùng `window.crypto.getRandomValues` kèm rejection sampling trong `generateSecurePin()`.
 - [x] **24. Refresh token và Client Secret Google Drive lưu plaintext trên đĩa và thiếu `Zeroize` trong RAM** (`src-tauri/src/oauth.rs`, `src-tauri/src/db.rs`, `src-tauri/src/gdrive.rs`, `src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: Lưu `StoredGoogleAuth` vào bảng `app_settings` trong SQLCipher `vault.db` (tự migrate & xóa `gdrive_token.json` cũ), không lưu `DEFAULT_CLIENT_SECRET` xuống đĩa, và derive `Zeroize, ZeroizeOnDrop`.
 - [x] **25. Kiểm tra mật khẩu dùng lại trong `HealthDashboard` đụng độ thuộc tính `Object.prototype`** (`src/components/HealthDashboard.tsx`, `src/components/__tests__/HealthDashboard.test.tsx`) — ĐÃ XỬ LÝ: Chuyển `passwordCounts` sang `new Map<string, number>()`.
+- [x] **26. Kiểu trường tùy chỉnh `Multiline` thiếu UI `<textarea>` và nút tạo, làm dẹt dữ liệu nhiều dòng** (`src/shared/components/EntryDetailForm.tsx`, `src/shared/hooks/useVault.ts`) — ĐÃ XỬ LÝ: Render `<textarea>` khi sửa, `whitespace-pre-wrap break-all` khi xem, thêm nút `+ Nhiều dòng`, đưa nút import file vào chế độ sửa và tự nâng cấp lên `Multiline` khi tệp có `\n`.
+- [x] **27. Nuốt lỗi `migrate_db` và `.unwrap_or_default()` JSON làm mất thầm lặng `password_history` / `custom_fields`** (`src-tauri/src/db.rs`) — ĐÃ XỬ LÝ: Chuyển `migrate_db` vào `open_vault` sau bước kiểm tra khóa và chỉ bỏ qua lỗi `"duplicate column name"`; trả `AppError::DatabaseError` khi parse/serialize JSON cột lỗi.
+- [x] **28. Timer xóa clipboard 30s và ẩn toast 3s không được `clearTimeout` khi khóa Vault hoặc gọi liên tiếp** (`src/shared/hooks/useVault.ts`) — ĐÃ XỬ LÝ: Lưu timer trong `useRef`, `clearTimeout` trước khi đặt mới và dọn sạch khi `handleLock` / unmount.
+- [x] **29. Thiếu test cho luồng IPC `commands.rs`, OAuth nhiều kết nối, `useVault` và Cloud Restore** (`src-tauri/tests/commands_test.rs`, `src/shared/hooks/__tests__/useVault.test.ts`, `src/shared/components/__tests__/EntryDetailForm.test.tsx`) — ĐÃ XỬ LÝ: Bổ sung integration test thật cho `create_vault_at`/`unlock_vault_at`/`change_master_password_at`, test JSON hỏng `db.rs`, test `useVault` và `EntryDetailForm`.
+- [x] **30. Dependency và capability thừa: `tauri-plugin-fs` (`fs:default`), `clsx`, `date-fns`, `tailwind-merge`** (`package.json`, `package-lock.json`) — ĐÃ XỬ LÝ: Gỡ 6 package JS không dùng (`@tauri-apps/plugin-dialog`, `@tauri-apps/plugin-fs`, `@tauri-apps/plugin-opener`, `clsx`, `date-fns`, `tailwind-merge`); giữ `tauri-plugin-fs` ở Rust do `commands.rs` đang dùng cho Android content URI.
+- [x] **31. Trùng lặp code: `getStrength`, serializer backup giữa `commands.rs`/`gdrive.rs`, và `onImportEntry` ở Desktop/Mobile** (`src/utils/passwordStrength.ts`, `src/shared/hooks/useVault.ts`, `src/desktop/DesktopDashboard.tsx`, `src/mobile/MobileDashboard.tsx`) — ĐÃ XỬ LÝ: Gom `getPasswordStrength` và `handleImportEntry` dùng chung.
+- [x] **32. Ghi `.salt` / `.salt.tmp` trước khi validate khóa và `.lock().unwrap()` gây panic nếu mutex bị poison** (`src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: `create_vault_at` ghi `vault.salt` sau khi tạo & mở DB thành công (dọn sạch DB nếu lỗi) và bỏ `.lock().unwrap()` ở `gdrive_cancel_auth`.
