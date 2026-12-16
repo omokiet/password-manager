@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import QrTransferModal from '../QrTransferModal';
+import QrTransferModal, { generateSecurePin } from '../QrTransferModal';
 
 describe('QrTransferModal Component', () => {
   const mockEntry = {
@@ -37,6 +37,18 @@ describe('QrTransferModal Component', () => {
     const closeBtn = screen.getByRole('button', { name: '' });
     fireEvent.click(closeBtn);
     expect(handleClose).toHaveBeenCalled();
+  });
+
+  it('generates 4-digit PIN using crypto.getRandomValues with rejection sampling', () => {
+    const spy = vi.spyOn(window.crypto, 'getRandomValues').mockImplementation((arr) => {
+      const view = arr as Uint32Array;
+      view[0] = spy.mock.calls.length === 1 ? 4_294_965_000 : 12345;
+      return arr;
+    });
+    const pin = generateSecurePin();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(pin).toBe(String(1000 + (12345 % 9000)));
+    spy.mockRestore();
   });
 });
 

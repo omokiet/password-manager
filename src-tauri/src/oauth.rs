@@ -24,12 +24,13 @@ pub struct OAuthTokenResponse {
     pub token_type: String,
 }
 
-/// Dữ liệu lưu trữ thông tin phiên Google Drive trong app_data_dir.
-#[derive(Debug, Serialize, Deserialize)]
+/// Dữ liệu lưu trữ thông tin phiên Google Drive trong SQLCipher database.
+#[derive(Debug, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct StoredGoogleAuth {
     pub refresh_token: String,
     pub client_id: String,
     pub client_secret: Option<String>,
+    #[zeroize(skip)]
     pub connected_at: i64,
 }
 

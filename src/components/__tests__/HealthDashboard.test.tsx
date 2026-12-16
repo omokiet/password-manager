@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import HealthDashboard from '../HealthDashboard';
 import { PasswordEntry } from '../../types';
@@ -72,6 +72,59 @@ describe('HealthDashboard Component', () => {
 
     expect(screen.getByText('100%')).toBeInTheDocument();
     expect(screen.getByText('Tuyệt vời!')).toBeInTheDocument();
+  });
+
+  it('ignores Object.prototype keys when detecting reused passwords', () => {
+    const now = Math.floor(Date.now() / 1000);
+    const entries: PasswordEntry[] = [
+      {
+        id: '1',
+        title: 'Proto Single',
+        username: 'u1',
+        password: 'toString',
+        url: '',
+        notes: '',
+        category: 'Work',
+        created_at: now,
+        updated_at: now,
+        is_favorite: false,
+        password_history: [],
+      },
+      {
+        id: '2',
+        title: 'Proto Dup 1',
+        username: 'u2',
+        password: 'constructor',
+        url: '',
+        notes: '',
+        category: 'Work',
+        created_at: now,
+        updated_at: now,
+        is_favorite: false,
+        password_history: [],
+      },
+      {
+        id: '3',
+        title: 'Proto Dup 2',
+        username: 'u3',
+        password: 'constructor',
+        url: '',
+        notes: '',
+        category: 'Work',
+        created_at: now,
+        updated_at: now,
+        is_favorite: false,
+        password_history: [],
+      },
+    ];
+
+    render(<HealthDashboard entries={entries} onBack={() => {}} onHome={() => {}} />);
+
+    const reusedHeading = screen.getByText('Mật khẩu bị trùng lặp (2)');
+    const reusedCard = reusedHeading.parentElement!.parentElement!;
+    expect(within(reusedCard).getByText('Proto Dup 1')).toBeInTheDocument();
+    expect(within(reusedCard).getByText('Proto Dup 2')).toBeInTheDocument();
+    expect(within(reusedCard).queryByText('Proto Single')).not.toBeInTheDocument();
   });
 });
 

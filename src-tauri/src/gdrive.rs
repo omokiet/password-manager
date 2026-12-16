@@ -1,8 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
+use crate::db::{delete_setting, get_setting, set_setting};
 use crate::error::{AppError, Result};
 use crate::oauth::{refresh_access_token, StoredGoogleAuth};
 
@@ -15,6 +18,7 @@ pub const DEFAULT_CLIENT_SECRET: &str = match option_env!("GDRIVE_CLIENT_SECRET"
     None => "",
 };
 pub const GDRIVE_TOKEN_FILE: &str = "gdrive_token.json";
+const GDRIVE_AUTH_SETTING_KEY: &str = "gdrive_auth";
 
 /// Định dạng Unix timestamp (giây) thành chuỗi ngày giờ UTC `YYYYMMDD_HHmmss`.
 /// Tại sao: Triển khai thuật toán lịch Gregory chuẩn (Howard Hinnant) trực tiếp từ stdlib
@@ -162,31 +166,49 @@ pub fn get_token_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(GDRIVE_TOKEN_FILE)
 }
 
-/// Lưu thông tin phiên xác thực Google vào thư mục dữ liệu cục bộ.
-pub fn save_stored_auth(app_data_dir: &Path, auth: &StoredGoogleAuth) -> Result<()> {
-    let token_path = get_token_path(app_data_dir);
-    let json = serde_json::to_string(auth)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi serialize Google Auth: {}", e)))?;
-    fs::write(&token_path, json)
-        .map_err(|e| AppError::DatabaseError(format!("Không thể lưu file token: {}", e)))?;
+/// Lưu thông tin phiên xác thực Google đã mã hóa trong SQLCipher database.
+pub fn save_stored_auth(conn: &Connection, app_data_dir: &Path, auth: &StoredGoogleAuth) -> Result<()> {
+    let json = Zeroizing::new(
+        serde_json::to_string(auth)
+            .map_err(|e| AppError::DatabaseError(format!("Lỗi serialize Google Auth: {}", e)))?,
+    );
+    set_setting(conn, GDRIVE_AUTH_SETTING_KEY, &json)?;
+    let legacy_path = get_token_path(app_data_dir);
+    if legacy_path.exists() {
+        let _ = fs::remove_file(&legacy_path);
+    }
     Ok(())
 }
 
-/// Đọc thông tin phiên xác thực Google từ thư mục dữ liệu cục bộ nếu có.
-pub fn load_stored_auth(app_data_dir: &Path) -> Result<Option<StoredGoogleAuth>> {
+/// Đọc thông tin phiên xác thực Google từ SQLCipher database (tự migrate file cũ nếu có).
+pub fn load_stored_auth(conn: &Connection, app_data_dir: &Path) -> Result<Option<StoredGoogleAuth>> {
+    if let Some(json) = get_setting(conn, GDRIVE_AUTH_SETTING_KEY)? {
+        let content = Zeroizing::new(json);
+        let auth: StoredGoogleAuth = serde_json::from_str(&content)
+            .map_err(|e| AppError::DatabaseError(format!("Lỗi parse token từ DB: {}", e)))?;
+        return Ok(Some(auth));
+    }
+
     let token_path = get_token_path(app_data_dir);
     if !token_path.exists() {
         return Ok(None);
     }
-    let content = fs::read_to_string(&token_path)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi đọc file token: {}", e)))?;
-    let auth: StoredGoogleAuth = serde_json::from_str(&content)
+    let content = Zeroizing::new(
+        fs::read_to_string(&token_path)
+            .map_err(|e| AppError::DatabaseError(format!("Lỗi đọc file token: {}", e)))?,
+    );
+    let mut auth: StoredGoogleAuth = serde_json::from_str(&content)
         .map_err(|e| AppError::DatabaseError(format!("Lỗi parse file token: {}", e)))?;
+    if !DEFAULT_CLIENT_SECRET.is_empty() && auth.client_secret.as_deref() == Some(DEFAULT_CLIENT_SECRET) {
+        auth.client_secret = None;
+    }
+    save_stored_auth(conn, app_data_dir, &auth)?;
     Ok(Some(auth))
 }
 
 /// Xóa phiên xác thực Google khi người dùng ngắt kết nối.
-pub fn delete_stored_auth(app_data_dir: &Path) -> Result<()> {
+pub fn delete_stored_auth(conn: &Connection, app_data_dir: &Path) -> Result<()> {
+    delete_setting(conn, GDRIVE_AUTH_SETTING_KEY)?;
     let token_path = get_token_path(app_data_dir);
     if token_path.exists() {
         fs::remove_file(&token_path)
@@ -195,29 +217,56 @@ pub fn delete_stored_auth(app_data_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Lấy Access Token còn hiệu lực bằng cách tự động refresh nếu cần.
-pub async fn get_fresh_access_token(app_data_dir: &Path) -> Result<String> {
-    let auth = load_stored_auth(app_data_dir)?
-        .ok_or_else(|| AppError::OAuthError("Chưa kết nối tài khoản Google Drive".into()))?;
-
+/// Lấy Access Token còn hiệu lực bằng cách tự động refresh từ StoredGoogleAuth.
+pub async fn refresh_access_token_for_auth(auth: &StoredGoogleAuth) -> Result<Zeroizing<String>> {
     let fallback_secret = if DEFAULT_CLIENT_SECRET.is_empty() {
         None
     } else {
         Some(DEFAULT_CLIENT_SECRET)
     };
     let secret = auth.client_secret.as_deref().or(fallback_secret);
-    let refreshed = refresh_access_token(&auth.client_id, secret, &auth.refresh_token).await
-        .map_err(|e| {
-            let err_str = e.to_string();
-            if err_str.contains("invalid_grant") {
-                let _ = delete_stored_auth(app_data_dir);
-                AppError::OAuthError("Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Vui lòng kết nối lại.".into())
-            } else {
-                e
-            }
-        })?;
+    let refreshed = refresh_access_token(&auth.client_id, secret, &auth.refresh_token).await?;
+    Ok(Zeroizing::new(refreshed.access_token.clone()))
+}
 
-    Ok(refreshed.access_token.clone())
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::{create_vault, open_vault};
+    use zeroize::Zeroize;
+
+    #[test]
+    fn stored_google_auth_zeroizes_and_migrates_out_of_plaintext_file() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("vault.db");
+        let key = vec![7u8; 32];
+        create_vault(&db_path, &key).unwrap();
+        let conn = open_vault(&db_path, &key).unwrap();
+
+        let mut auth = StoredGoogleAuth {
+            refresh_token: "1//secret-refresh".into(),
+            client_id: "cid".into(),
+            client_secret: Some("csec".into()),
+            connected_at: 1700000000,
+        };
+        let legacy_path = get_token_path(&dir);
+        fs::write(&legacy_path, serde_json::to_string(&auth).unwrap()).unwrap();
+
+        let loaded = load_stored_auth(&conn, &dir).unwrap().unwrap();
+        assert_eq!(loaded.refresh_token, "1//secret-refresh");
+        assert!(!legacy_path.exists());
+
+        delete_stored_auth(&conn, &dir).unwrap();
+        assert!(load_stored_auth(&conn, &dir).unwrap().is_none());
+
+        auth.zeroize();
+        assert!(auth.refresh_token.is_empty());
+        assert!(auth.client_secret.as_ref().is_none_or(|s| s.is_empty()));
+
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 /// Tải file sao lưu lên không gian ẩn appDataFolder trên Google Drive.

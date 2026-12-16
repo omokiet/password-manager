@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
+use zeroize::Zeroizing;
 
 use crate::crypto::{derive_key, generate_salt};
 use crate::db::{create_vault as db_create_vault, open_vault as db_open_vault};
 use crate::error::{AppError, Result};
 use crate::gdrive::{
-    delete_stored_auth, download_file, format_utc_timestamp, get_fresh_access_token,
-    list_appdata_backups, load_stored_auth, save_stored_auth, upload_to_appdata,
+    delete_stored_auth, download_file, format_utc_timestamp, list_appdata_backups,
+    load_stored_auth, refresh_access_token_for_auth, save_stored_auth, upload_to_appdata,
     validate_file_id, CloudBackupItem, DEFAULT_CLIENT_ID, DEFAULT_CLIENT_SECRET,
 };
 use crate::oauth::{
@@ -330,6 +331,8 @@ pub async fn gdrive_start_auth(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<()> {
+    ensure_vault_unlocked(&state)?;
+
     let cid = client_id
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_CLIENT_ID.to_string());
@@ -416,18 +419,45 @@ pub async fn gdrive_start_auth(
     let stored = StoredGoogleAuth {
         refresh_token,
         client_id: cid,
-        client_secret: secret.map(|s| s.to_string()),
+        client_secret: None,
         connected_at: now_secs,
     };
 
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| AppError::DatabaseError("Không thể lấy thư mục dữ liệu ứng dụng".into()))?;
-
-    save_stored_auth(&data_dir, &stored)?;
+    let data_dir = app_data_dir(&app)?;
+    let guard = get_connection(&state)?;
+    save_stored_auth(guard.as_ref().unwrap(), &data_dir, &stored)?;
 
     Ok(())
+}
+
+fn app_data_dir(app: &AppHandle) -> Result<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .map_err(|_| AppError::DatabaseError("Không thể lấy thư mục dữ liệu ứng dụng".into()))
+}
+
+async fn get_fresh_token(app: &AppHandle, state: &AppState) -> Result<Zeroizing<String>> {
+    let data_dir = app_data_dir(app)?;
+    let auth = {
+        let guard = get_connection(state)?;
+        load_stored_auth(guard.as_ref().unwrap(), &data_dir)?
+            .ok_or_else(|| AppError::OAuthError("Chưa kết nối tài khoản Google Drive".into()))?
+    };
+
+    match refresh_access_token_for_auth(&auth).await {
+        Ok(token) => Ok(token),
+        Err(err) if err.to_string().contains("invalid_grant") => {
+            if let Ok(guard) = state.lock_db() {
+                if let Some(conn) = guard.as_ref() {
+                    let _ = delete_stored_auth(conn, &data_dir);
+                }
+            }
+            Err(AppError::OAuthError(
+                "Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Vui lòng kết nối lại.".into(),
+            ))
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Hủy luồng chờ ủy quyền OAuth nếu người dùng bấm Hủy.
@@ -441,17 +471,15 @@ pub fn gdrive_cancel_auth(state: State<'_, AppState>) -> Result<()> {
 
 /// Lấy trạng thái kết nối Google Drive hiện tại của ứng dụng.
 #[tauri::command]
-pub fn gdrive_get_status(app: AppHandle) -> Result<GDriveStatusResponse> {
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| AppError::DatabaseError("Không thể lấy thư mục dữ liệu ứng dụng".into()))?;
+pub fn gdrive_get_status(app: AppHandle, state: State<'_, AppState>) -> Result<GDriveStatusResponse> {
+    let data_dir = app_data_dir(&app)?;
+    let guard = get_connection(&state)?;
 
-    match load_stored_auth(&data_dir)? {
+    match load_stored_auth(guard.as_ref().unwrap(), &data_dir)? {
         Some(auth) => Ok(GDriveStatusResponse {
             is_connected: true,
             connected_at: Some(auth.connected_at),
-            client_id: Some(auth.client_id),
+            client_id: Some(auth.client_id.clone()),
         }),
         None => Ok(GDriveStatusResponse {
             is_connected: false,
@@ -463,13 +491,11 @@ pub fn gdrive_get_status(app: AppHandle) -> Result<GDriveStatusResponse> {
 
 /// Ngắt kết nối và xóa refresh token khỏi thiết bị.
 #[tauri::command]
-pub fn gdrive_disconnect(app: AppHandle) -> Result<()> {
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| AppError::DatabaseError("Không thể lấy thư mục dữ liệu ứng dụng".into()))?;
+pub fn gdrive_disconnect(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let data_dir = app_data_dir(&app)?;
+    let guard = get_connection(&state)?;
 
-    delete_stored_auth(&data_dir)?;
+    delete_stored_auth(guard.as_ref().unwrap(), &data_dir)?;
     Ok(())
 }
 
@@ -482,13 +508,7 @@ pub async fn gdrive_upload_backup(
     state: State<'_, AppState>,
 ) -> Result<String> {
     let backup_json = snapshot(&state, &resolve_vault_path(&app)?)?;
-
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| AppError::DatabaseError("Không thể lấy thư mục dữ liệu ứng dụng".into()))?;
-
-    let access_token = get_fresh_access_token(&data_dir).await?;
+    let access_token = get_fresh_token(&app, &state).await?;
 
     let now_secs = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -507,14 +527,7 @@ pub async fn gdrive_list_backups(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<CloudBackupItem>> {
-    ensure_vault_unlocked(&state)?;
-
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| AppError::DatabaseError("Không thể lấy thư mục dữ liệu ứng dụng".into()))?;
-
-    let access_token = get_fresh_access_token(&data_dir).await?;
+    let access_token = get_fresh_token(&app, &state).await?;
 
     list_appdata_backups(&access_token).await
 }
@@ -533,12 +546,7 @@ pub async fn gdrive_restore_backup(
     validate_file_id(&file_id)?;
     confirm_replace(&app)?;
 
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| AppError::DatabaseError("Không thể lấy thư mục dữ liệu ứng dụng".into()))?;
-
-    let access_token = get_fresh_access_token(&data_dir).await?;
+    let access_token = get_fresh_token(&app, &state).await?;
 
     let content = download_file(&access_token, &file_id).await?;
 

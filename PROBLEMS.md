@@ -12,34 +12,12 @@ Bảng theo dõi các vấn đề kỹ thuật, lỗ hổng bảo mật, lỗi l
 | :----- | :------------------------------------------------------------- | :---------------------------------------------- | :---------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **1**  | **~~Đợt 1 — Khẩn cấp (Blocker / Vỡ tính năng)~~**              | ~~`#22`, `#21`, `#18`, `#19`~~                  | **P0 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-1-critical-bugs` (test pass).                                                                                                                                                                       |
 | **2**  | **~~Đợt 2 — Bảo mật IPC & Toàn vẹn Vault~~**                   | ~~`#13`, `#20`, `#12`~~                         | **P0 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-2-vault-integrity` (chống đọc/dump khi khóa & bật CSP, snapshot WAL nhất quán, phục hồi `salt.tmp` & kiểm tra backup). |
-| **3**  | **Đợt 3 — Bảo mật nâng cao & Logic Core** _(Ưu tiên tiếp theo)_ | `#24`, `#23`, `#25`                             | **P1**            | Bảo vệ refresh token khỏi plaintext trên đĩa (`#24`), thay `Math.random()` tạo PIN QR bằng CSPRNG (`#23`), sửa đụng độ `Object.prototype` trong Health Audit (`#25`).                                                             |
-| **4**  | **Đợt 4 — Độ ổn định, Test & Tinh gọn (Lean)**                 | `#26`, `#27`, `#28`, `#32`, `#30`, `#31`, `#29` | **P2 / P3**       | Sửa mất dòng `Multiline` (`#26`), bỏ nuốt lỗi DB (`#27`), dọn timer clipboard/toast (`#28`), tránh ghi salt sớm & panic mutex (`#32`), gỡ 5 dependency + code trùng (`#30`, `#31`) trước khi khóa chặt bằng bộ test thật (`#29`). |
+| **3**  | **~~Đợt 3 — Bảo mật nâng cao & Logic Core~~**                  | ~~`#24`, `#23`, `#25`~~                         | **P1 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-3-security-core` (`StoredGoogleAuth` lưu trong `vault.db` + `Zeroize`, PIN QR CSPRNG, `Map` tránh `Object.prototype`). |
+| **4**  | **Đợt 4 — Độ ổn định, Test & Tinh gọn (Lean)** _(Ưu tiên tiếp theo)_ | `#26`, `#27`, `#28`, `#32`, `#30`, `#31`, `#29` | **P2 / P3**       | Sửa mất dòng `Multiline` (`#26`), bỏ nuốt lỗi DB (`#27`), dọn timer clipboard/toast (`#28`), tránh ghi salt sớm & panic mutex (`#32`), gỡ 6 dependency + code trùng (`#30`, `#31`) trước khi khóa chặt bằng bộ test thật (`#29`). |
 
 ---
 
 ## Danh Sách Vấn Đề Đang Mở (Chưa Xử Lý — Xếp Theo Thứ Tự Xử Lý)
-
-### Mức độ P1: Bảo Mật Nâng Cao & Lỗi Logic Core
-
-- [ ] **24. Refresh token và Client Secret Google Drive lưu plaintext trên đĩa và thiếu `Zeroize` trong RAM**
-  - **Vị trí:** `src-tauri/src/gdrive.rs:L143-150`, `src-tauri/src/oauth.rs:L27-33`
-  - **Trạng thái:** CHƯA XỬ LÝ (P1 — Bảo mật Token).
-  - **Vấn đề:** `save_stored_auth` ghi `gdrive_token.json` chứa `refresh_token` và `client_secret` dạng JSON thuần trong `app_data_dir`, đồng thời struct `StoredGoogleAuth` chưa derive `Zeroize, ZeroizeOnDrop`.
-  - **Giải pháp:** Mã hóa `gdrive_token.json` bằng keychain/DPAPI hệ điều hành (hoặc khóa dẫn xuất riêng) và thêm `#[derive(Zeroize, ZeroizeOnDrop)]` cho `StoredGoogleAuth`.
-
-- [ ] **23. Mã PIN 4 số chia sẻ QR dùng `Math.random()` thay vì CSPRNG**
-  - **Vị trí:** `src/components/QrTransferModal.tsx:L29-31`
-  - **Trạng thái:** CHƯA XỬ LÝ (P1 — Weak Randomness).
-  - **Vấn đề:** Dòng `L30` tạo PIN bằng `Math.random()` (PRNG không an toàn mật mã), làm yếu thêm không gian khóa vốn chỉ có 9000 tổ hợp khi mã hóa AES-256-GCM.
-  - **Giải pháp:** Thay bằng `window.crypto.getRandomValues(new Uint32Array(1))` kèm rejection sampling cho dải `1000..9999`.
-
-- [ ] **25. Kiểm tra mật khẩu dùng lại trong `HealthDashboard` đụng độ thuộc tính `Object.prototype`**
-  - **Vị trí:** `src/components/HealthDashboard.tsx:L24-28`
-  - **Trạng thái:** CHƯA XỬ LÝ (P1 — Bug Logic).
-  - **Vấn đề:** `passwordCounts` là plain object `{}` (`Record<string, number>`). Nếu mật khẩu là `"toString"`, `"constructor"`, hoặc `"valueOf"`, biểu thức `passwordCounts[e.password] || 0` đọc ra hàm từ `Object.prototype` khiến kết quả thành `"function toString()...1"`, làm `> 1` luôn trả về `false` và bỏ sót mật khẩu trùng.
-  - **Giải pháp:** Đổi `passwordCounts` sang `new Map<string, number>()` dùng `.get()` và `.set()`.
-
----
 
 ### Mức độ P2: Bug Dữ Liệu Phụ, Nuốt Lỗi, Timer & Thiếu Kiểm Thử
 
@@ -115,3 +93,6 @@ Bảng theo dõi các vấn đề kỹ thuật, lỗ hổng bảo mật, lỗi l
 - [x] **20. Đọc `vault.db` để sao lưu không khóa `db_conn`, gây race condition hỏng snapshot khi đang ghi** (`src-tauri/src/vault_files.rs`, `src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: Dùng `snapshot()` giữ mutex `db_conn` và chạy `PRAGMA wal_checkpoint(TRUNCATE)` trước khi đọc `vault.db` + `vault.salt`.
 - [x] **21. OAuth loopback listener sập ở kết nối đầu (`/favicon.ico` / preconnect), thiếu CSRF `state` và thiếu URL-decode `code`** (`src-tauri/src/oauth.rs`, `src-tauri/src/commands.rs`, `src/components/SettingsPanel.tsx`, `src-tauri/tests/oauth_test.rs`) — ĐÃ XỬ LÝ: Thêm CSRF `state` (constant-time compare), `percent_decode`, bỏ qua kết nối rỗng/preconnect và trả 404 cho `/favicon.ico`, khóa vòng `Arc::ptr_eq` cho `auth_canceller`, và chặn toast lỗi giả trên UI khi user hủy đăng nhập.
 - [x] **22. GitHub Actions release build thiếu `GDRIVE_CLIENT_ID` và `GDRIVE_CLIENT_SECRET`** (`.github/workflows/release.yml`, `src-tauri/build.rs`) — ĐÃ XỬ LÝ: Bổ sung step kiểm tra + truyền secrets Google Drive vào `tauri-action`, đồng thời chặn env rỗng ghi đè `.env` trong `build.rs`. _(Lưu ý: cần cấu hình `GDRIVE_CLIENT_ID` & `GDRIVE_CLIENT_SECRET` trên GitHub Repository Secrets trước khi gắn tag release)._
+- [x] **23. Mã PIN 4 số chia sẻ QR dùng `Math.random()` thay vì CSPRNG** (`src/components/QrTransferModal.tsx`, `src/components/__tests__/QrTransferModal.test.tsx`) — ĐÃ XỬ LÝ: Dùng `window.crypto.getRandomValues` kèm rejection sampling trong `generateSecurePin()`.
+- [x] **24. Refresh token và Client Secret Google Drive lưu plaintext trên đĩa và thiếu `Zeroize` trong RAM** (`src-tauri/src/oauth.rs`, `src-tauri/src/db.rs`, `src-tauri/src/gdrive.rs`, `src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: Lưu `StoredGoogleAuth` vào bảng `app_settings` trong SQLCipher `vault.db` (tự migrate & xóa `gdrive_token.json` cũ), không lưu `DEFAULT_CLIENT_SECRET` xuống đĩa, và derive `Zeroize, ZeroizeOnDrop`.
+- [x] **25. Kiểm tra mật khẩu dùng lại trong `HealthDashboard` đụng độ thuộc tính `Object.prototype`** (`src/components/HealthDashboard.tsx`, `src/components/__tests__/HealthDashboard.test.tsx`) — ĐÃ XỬ LÝ: Chuyển `passwordCounts` sang `new Map<string, number>()`.

@@ -21,11 +21,11 @@ export default function HealthDashboard({ entries, onBack, onHome, onEdit }: Pro
 
   const weakEntries = entries.filter(e => getStrength(e.password) < 3);
   
-  const passwordCounts: Record<string, number> = {};
+  const passwordCounts = new Map<string, number>();
   entries.forEach(e => {
-    passwordCounts[e.password] = (passwordCounts[e.password] || 0) + 1;
+    passwordCounts.set(e.password, (passwordCounts.get(e.password) ?? 0) + 1);
   });
-  const reusedEntries = entries.filter(e => passwordCounts[e.password] > 1);
+  const reusedEntries = entries.filter(e => (passwordCounts.get(e.password) ?? 0) > 1);
 
   const ninetyDaysInMs = 90 * 24 * 60 * 60 * 1000;
   const now = Date.now();
