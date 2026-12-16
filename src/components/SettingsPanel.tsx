@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   ShieldAlert,
@@ -23,10 +23,13 @@ import { CloudBackupItem, GDriveStatusResponse } from '../shared/types';
 interface Props {
   onBack: () => void;
   onHome: () => void;
+  onLock: (notice?: string) => void;
+  onVaultCleared: () => Promise<void> | void;
   showToast: (msg: string) => void;
 }
 
-export default function SettingsPanel({ onBack, onHome, showToast }: Props) {
+export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, showToast }: Props) {
+  const isAuthCancelledRef = useRef(false);
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
@@ -74,14 +77,18 @@ export default function SettingsPanel({ onBack, onHome, showToast }: Props) {
   }, []);
 
   const handleConfirmGuide = async () => {
+    isAuthCancelledRef.current = false;
     setIsConnectingGDrive(true);
     try {
       await invoke('gdrive_start_auth');
+      if (isAuthCancelledRef.current) return;
       showToast('Kết nối Google Drive thành công!');
       setShowGuideModal(false);
       await fetchGDriveStatus();
     } catch (err: any) {
-      showToast(`Lỗi kết nối Google Drive: ${err?.toString() || err}`);
+      if (!isAuthCancelledRef.current) {
+        showToast(`Lỗi kết nối Google Drive: ${err?.toString() || err}`);
+      }
     } finally {
       setIsConnectingGDrive(false);
     }
@@ -89,6 +96,7 @@ export default function SettingsPanel({ onBack, onHome, showToast }: Props) {
 
   const handleCancelAuth = async () => {
     if (isConnectingGDrive) {
+      isAuthCancelledRef.current = true;
       try {
         await invoke('gdrive_cancel_auth');
       } catch (err) {
@@ -129,9 +137,8 @@ export default function SettingsPanel({ onBack, onHome, showToast }: Props) {
     setIsRestoringGDrive(true);
     try {
       await invoke('gdrive_restore_backup', { fileId: selectedBackupForRestore.id });
-      showToast('Khôi phục thành công! Đang chuyển về màn hình mở khóa...');
       setShowRestoreConfirmModal(false);
-      onHome();
+      onLock('Khôi phục từ Google Drive thành công! Vui lòng mở khóa bằng mật khẩu chủ của bản sao lưu.');
     } catch (err: any) {
       showToast(`Lỗi khôi phục: ${err?.toString() || err}`);
     } finally {
@@ -217,6 +224,7 @@ export default function SettingsPanel({ onBack, onHome, showToast }: Props) {
     setStatus('loading');
     try {
       await invoke('delete_all_entries');
+      await onVaultCleared();
       setStatus('success');
       showToast('Đã xóa toàn bộ mật khẩu!');
       setShowDeleteAllModal(false);
@@ -526,7 +534,10 @@ export default function SettingsPanel({ onBack, onHome, showToast }: Props) {
               </div>
               <button 
                 type="button" 
-                onClick={() => setShowDeleteAllModal(false)}
+                onClick={() => {
+                  setConfirmInput('');
+                  setShowDeleteAllModal(false);
+                }}
                 className="text-zinc-500 hover:text-white p-1.5 rounded-lg hover:bg-white/5"
               >
                 <X size={16} />
@@ -549,7 +560,10 @@ export default function SettingsPanel({ onBack, onHome, showToast }: Props) {
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setShowDeleteAllModal(false)}
+                onClick={() => {
+                  setConfirmInput('');
+                  setShowDeleteAllModal(false);
+                }}
                 className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-zinc-300 font-medium rounded-xl transition-colors text-sm"
               >
                 Hủy
@@ -587,7 +601,8 @@ export default function SettingsPanel({ onBack, onHome, showToast }: Props) {
               <button
                 type="button"
                 onClick={() => setShowRestoreConfirmModal(false)}
-                className="text-zinc-500 hover:text-white p-1.5 rounded-lg hover:bg-white/5"
+                disabled={isRestoringGDrive}
+                className="text-zinc-500 hover:text-white p-1.5 rounded-lg hover:bg-white/5 disabled:opacity-30"
               >
                 <X size={16} />
               </button>

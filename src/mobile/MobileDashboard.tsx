@@ -10,7 +10,7 @@ import MobileBottomNav from './MobileBottomNav';
 import { invoke } from '@tauri-apps/api/core';
 
 interface Props {
-  onLock: () => void;
+  onLock: (notice?: string) => void;
 }
 
 export default function MobileDashboard({ onLock }: Props) {
@@ -40,6 +40,7 @@ export default function MobileDashboard({ onLock }: Props) {
     categories,
     filtered,
     loadEntries,
+    clearVaultState,
     handleLock,
     handleDelete,
     copyToClipboard,
@@ -120,7 +121,13 @@ export default function MobileDashboard({ onLock }: Props) {
         ) : viewMode === 'health' ? (
           <HealthDashboard entries={entries} onBack={goBack} onHome={goHome} onEdit={(entry) => { setSelectedEntry(entry); setIsEditing(true); goHome(); }} />
         ) : viewMode === 'settings' ? (
-          <SettingsPanel onBack={goBack} onHome={goHome} showToast={showToast} />
+          <SettingsPanel
+            onBack={goBack}
+            onHome={goHome}
+            onLock={onLock}
+            onVaultCleared={clearVaultState}
+            showToast={showToast}
+          />
         ) : selectedEntry ? (
           /* Mobile Detail / Edit View */
           <div className="w-full px-5 py-6 animate-in fade-in slide-in-from-right-4 duration-300">

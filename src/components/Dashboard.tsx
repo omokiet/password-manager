@@ -3,7 +3,7 @@ import DesktopDashboard from '../desktop/DesktopDashboard';
 import MobileDashboard from '../mobile/MobileDashboard';
 
 interface Props {
-  onLock: () => void;
+  onLock: (notice?: string) => void;
 }
 
 export default function Dashboard({ onLock }: Props) {

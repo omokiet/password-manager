@@ -68,4 +68,19 @@ describe('VaultScreen', () => {
     
     expect(screen.getByText('Mật khẩu xác nhận không khớp.')).toBeInTheDocument();
   });
+
+  it('displays initialNotice banner when provided', async () => {
+    render(
+      <VaultScreen
+        onUnlocked={mockOnUnlocked}
+        initialNotice="Khôi phục từ Google Drive thành công! Vui lòng mở khóa bằng mật khẩu chủ của bản sao lưu."
+      />
+    );
+
+    expect(
+      await screen.findByText(
+        'Khôi phục từ Google Drive thành công! Vui lòng mở khóa bằng mật khẩu chủ của bản sao lưu.'
+      )
+    ).toBeInTheDocument();
+  });
 });

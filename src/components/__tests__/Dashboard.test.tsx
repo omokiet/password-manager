@@ -1,5 +1,7 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import Dashboard from '../Dashboard';
 
 // Mock Tauri invoke
@@ -13,6 +15,26 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 describe('Dashboard Component', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.innerWidth = 1024;
+    window.matchMedia = vi.fn().mockImplementation(query => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    vi.mocked(invoke).mockImplementation((command) => {
+      if (command === 'get_all_entries') {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve();
+    });
+  });
   it('renders Vault by default', async () => {
     render(<Dashboard onLock={() => {}} />);
     const vaultElements = await screen.findAllByText(/Vault/i);
@@ -56,5 +78,60 @@ describe('Dashboard Component', () => {
 
     render(<Dashboard onLock={() => {}} />);
     expect(await screen.findByRole('navigation', { name: 'Mobile Navigation' })).toBeInTheDocument();
+  });
+
+  it('clears cached entries in Vault immediately after delete_all_entries in Settings', async () => {
+    let entries = [
+      {
+        id: 'entry-1',
+        title: 'GitHub Secret',
+        username: 'octocat',
+        password: 'pw',
+        url: 'https://github.com',
+        notes: '',
+        category: 'Work',
+        created_at: 1700000000,
+        updated_at: 1700000000,
+        is_favorite: false,
+        password_history: [],
+        custom_fields: [],
+      },
+    ];
+
+    vi.mocked(invoke).mockImplementation((command) => {
+      if (command === 'get_all_entries') {
+        return Promise.resolve([...entries]);
+      }
+      if (command === 'delete_all_entries') {
+        entries = [];
+        return Promise.resolve();
+      }
+      if (command === 'gdrive_get_status') {
+        return Promise.resolve({ is_connected: false });
+      }
+      return Promise.resolve();
+    });
+
+    render(<Dashboard onLock={() => {}} />);
+
+    expect(await screen.findByText('GitHub Secret')).toBeInTheDocument();
+
+    const settingsBtn = await screen.findByTitle('Cài đặt');
+    await userEvent.click(settingsBtn);
+
+    await userEvent.click(screen.getByRole('button', { name: /xóa toàn bộ mật khẩu/i }));
+    await userEvent.type(screen.getByPlaceholderText('Nhập CONFIRM'), 'CONFIRM');
+    await userEvent.click(screen.getByRole('button', { name: /xóa tất cả/i }));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('delete_all_entries');
+    });
+
+    await userEvent.click(screen.getByTitle('Quay lại'));
+
+    await waitFor(() => {
+      expect(screen.queryByText('GitHub Secret')).not.toBeInTheDocument();
+      expect(screen.getByText('Không tìm thấy mục nào.')).toBeInTheDocument();
+    });
   });
 });

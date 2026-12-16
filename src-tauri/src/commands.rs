@@ -16,8 +16,8 @@ use crate::gdrive::{
     validate_cloud_backup_payload, CloudBackupItem, DEFAULT_CLIENT_ID, DEFAULT_CLIENT_SECRET,
 };
 use crate::oauth::{
-    build_auth_url, exchange_code_for_tokens, generate_pkce_pair, listen_for_auth_code,
-    StoredGoogleAuth,
+    build_auth_url, exchange_code_for_tokens, generate_oauth_state, generate_pkce_pair,
+    listen_for_auth_code, StoredGoogleAuth,
 };
 
 const VAULT_FILENAME: &str = "vault.db";
@@ -390,6 +390,7 @@ pub async fn gdrive_start_auth(
     }
 
     let (verifier, challenge) = generate_pkce_pair();
+    let expected_state = generate_oauth_state();
 
     let listener = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| AppError::OAuthError(format!("Không thể mở cổng loopback: {}", e)))?;
@@ -399,23 +400,42 @@ pub async fn gdrive_start_auth(
         .port();
 
     let redirect_uri = format!("http://127.0.0.1:{}/oauth/callback", port);
-    let auth_url = build_auth_url(&cid, &redirect_uri, &challenge);
+    let auth_url = build_auth_url(&cid, &redirect_uri, &challenge, &expected_state);
 
     let cancel_flag = Arc::new(AtomicBool::new(false));
-    *state.auth_canceller.lock().unwrap() = Some(cancel_flag.clone());
+    if let Some(prev_flag) = state
+        .auth_canceller
+        .lock()
+        .map_err(|_| AppError::OAuthError("Lỗi đồng bộ trạng thái OAuth".into()))?
+        .replace(cancel_flag.clone())
+    {
+        prev_flag.store(true, Ordering::Relaxed);
+    }
 
     app.opener()
         .open_url(&auth_url, None::<&str>)
         .map_err(|e| AppError::OAuthError(format!("Không thể mở trình duyệt: {}", e)))?;
 
     let flag_clone = cancel_flag.clone();
+    let state_clone = expected_state.clone();
     let code_res = tauri::async_runtime::spawn_blocking(move || {
-        listen_for_auth_code(listener, 180, flag_clone)
+        listen_for_auth_code(listener, 180, flag_clone, &state_clone)
     })
     .await
     .map_err(|e| AppError::OAuthError(format!("Lỗi luồng OAuth listener: {}", e)))?;
 
-    *state.auth_canceller.lock().unwrap() = None;
+    {
+        let mut canceller_guard = state
+            .auth_canceller
+            .lock()
+            .map_err(|_| AppError::OAuthError("Lỗi đồng bộ trạng thái OAuth".into()))?;
+        if canceller_guard
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &cancel_flag))
+        {
+            *canceller_guard = None;
+        }
+    }
 
     let code = code_res?;
 

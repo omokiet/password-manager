@@ -19,7 +19,7 @@ export const emptyEntry: PasswordEntry = {
 };
 
 interface UseVaultOptions {
-  onLock: () => void;
+  onLock: (notice?: string) => void;
 }
 
 export function useVault({ onLock }: UseVaultOptions) {
@@ -62,6 +62,19 @@ export function useVault({ onLock }: UseVaultOptions) {
     } catch (e) {
       console.error('Failed to load entries:', e);
     }
+  };
+
+  const clearVaultState = async () => {
+    setEntries([]);
+    setSelectedEntry(null);
+    setIsEditing(false);
+    setSelectedCategory(null);
+    setSearch('');
+    setDeleteConfirmId(null);
+    setQrModalConfig(null);
+    setShowHistoryIdx(null);
+    setShowCustomPasswords({});
+    await loadEntries();
   };
 
   useEffect(() => {
@@ -276,6 +289,7 @@ export function useVault({ onLock }: UseVaultOptions) {
     categories,
     filtered,
     loadEntries,
+    clearVaultState,
     handleLock,
     handleSave,
     handleDelete,

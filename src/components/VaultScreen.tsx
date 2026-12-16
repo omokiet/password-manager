@@ -4,18 +4,24 @@ import { Lock, Unlock, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 interface Props {
   onUnlocked: () => void;
+  initialNotice?: string;
 }
 
-export default function VaultScreen({ onUnlocked }: Props) {
+export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
   const [isCreating, setIsCreating] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState(initialNotice ?? '');
   const [isLoading, setIsLoading] = useState(false);
   const [isChecking, setIsChecking] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setNotice(initialNotice ?? '');
+  }, [initialNotice]);
 
   const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -23,13 +29,14 @@ export default function VaultScreen({ onUnlocked }: Props) {
 
     setIsLoading(true);
     setError('');
+    setNotice('');
     try {
       const text = await file.text();
       await invoke('import_backup', { backupJson: text });
       setIsCreating(false);
       setPassword('');
       setConfirmPassword('');
-      setError('Đã khôi phục thành công! Vui lòng đăng nhập bằng mật khẩu cũ của bản sao lưu.');
+      setNotice('Đã khôi phục thành công! Vui lòng đăng nhập bằng mật khẩu cũ của bản sao lưu.');
     } catch (err: any) {
       setError(err.toString());
     } finally {
@@ -52,6 +59,7 @@ export default function VaultScreen({ onUnlocked }: Props) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     
     if (isCreating) {
       if (password.length < 8) {
@@ -149,6 +157,12 @@ export default function VaultScreen({ onUnlocked }: Props) {
                 </div>
               )}
 
+              {notice && (
+                <div className="text-emerald-400/90 text-[13px] font-medium px-2 text-center animate-in fade-in slide-in-from-top-2">
+                  {notice}
+                </div>
+              )}
+
               {error && (
                 <div className="text-red-400/90 text-[13px] font-medium px-2 text-center animate-in fade-in slide-in-from-top-2">
                   {error}
@@ -181,6 +195,7 @@ export default function VaultScreen({ onUnlocked }: Props) {
             onClick={() => {
               setIsCreating(!isCreating);
               setError('');
+              setNotice('');
               setPassword('');
               setConfirmPassword('');
             }}
