@@ -45,10 +45,23 @@ jobs:
       - name: Install Frontend Dependencies
         run: npm install
 
+      - name: Verify Google Drive OAuth Secrets
+        shell: bash
+        env:
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+        run: |
+          if [ -z "$GDRIVE_CLIENT_ID" ] || [ -z "$GDRIVE_CLIENT_SECRET" ]; then
+            echo "Error: Missing GDRIVE_CLIENT_ID or GDRIVE_CLIENT_SECRET in GitHub Actions secrets."
+            exit 1
+          fi
+
       - name: Build app & Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Password Manager ${{github.ref_name}}"
