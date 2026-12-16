@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import RestoreBackup from './RestoreBackup';
 import GoogleDriveGuideModal from './GoogleDriveGuideModal';
+import { getPasswordStrength } from '../utils/passwordStrength';
 import { CloudBackupItem, GDriveStatusResponse } from '../shared/types';
 
 interface Props {
@@ -146,17 +147,7 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
     }
   };
 
-  const getStrength = (pwd: string) => {
-    let score = 0;
-    if (pwd.length >= 8) score++;
-    if (pwd.length >= 12) score++;
-    if (/[A-Z]/.test(pwd)) score++;
-    if (/[0-9]/.test(pwd)) score++;
-    if (/[^a-zA-Z0-9]/.test(pwd)) score++;
-    return score;
-  };
-
-  const strength = getStrength(newPassword);
+  const strength = getPasswordStrength(newPassword);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

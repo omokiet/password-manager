@@ -193,7 +193,7 @@ export default function EntryDetailForm({ vault, isMobile }: Props) {
           <label className="block text-[10px] font-semibold text-zinc-500 uppercase tracking-[0.15em] ml-1">Trường tùy biến</label>
           {selectedEntry.custom_fields && selectedEntry.custom_fields.map((field, idx) => (
             isEditing ? (
-              <div key={field.id} className="flex gap-3 items-center">
+              <div key={field.id} className="flex gap-3 items-start">
                 <input 
                   type="text"
                   value={field.label}
@@ -201,13 +201,34 @@ export default function EntryDetailForm({ vault, isMobile }: Props) {
                   className="w-1/3 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
                   placeholder="Tên trường"
                 />
-                <input 
-                  type={field.field_type === 'Password' ? 'password' : 'text'}
-                  value={field.value}
-                  onChange={(e) => handleUpdateCustomField(idx, { value: e.target.value })}
-                  className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
-                  placeholder="Giá trị"
-                />
+                {field.field_type === 'Multiline' ? (
+                  <textarea
+                    rows={3}
+                    value={field.value}
+                    onChange={(e) => handleUpdateCustomField(idx, { value: e.target.value })}
+                    className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white resize-y"
+                    placeholder="Giá trị nhiều dòng"
+                  />
+                ) : (
+                  <input 
+                    type={field.field_type === 'Password' ? 'password' : 'text'}
+                    value={field.value}
+                    onChange={(e) => handleUpdateCustomField(idx, { value: e.target.value })}
+                    className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                    placeholder="Giá trị"
+                  />
+                )}
+                {(field.field_type === 'Text' || field.field_type === 'Multiline') && (
+                  <button
+                    type="button"
+                    onClick={() => handleImportFile(idx)}
+                    aria-label="Nhập từ tệp"
+                    title="Nhập từ tệp"
+                    className="p-2 text-zinc-400 hover:text-white"
+                  >
+                    <Upload size={14} />
+                  </button>
+                )}
                 <button 
                   type="button" 
                   onClick={() => handleRemoveCustomField(idx)} 
@@ -217,25 +238,20 @@ export default function EntryDetailForm({ vault, isMobile }: Props) {
                 </button>
               </div>
             ) : (
-              <div key={field.id} className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.02] border border-white/5">
-                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">{field.label}</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm text-zinc-300">
+              <div key={field.id} className="flex items-start justify-between p-3.5 rounded-2xl bg-white/[0.02] border border-white/5 gap-3">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider shrink-0">{field.label}</span>
+                <div className="flex items-start gap-2 min-w-0">
+                  <span className={`font-mono text-sm text-zinc-300 ${field.field_type === 'Multiline' ? 'whitespace-pre-wrap break-all' : ''}`}>
                     {field.field_type === 'Password' ? (showCustomPasswords[field.id] ? field.value : '••••••••') : field.value}
                   </span>
                   {field.field_type === 'Password' && (
-                    <button type="button" onClick={() => toggleCustomPassword(field.id)} className="p-1.5 hover:bg-white/5 text-zinc-400 hover:text-white rounded-lg">
+                    <button type="button" onClick={() => toggleCustomPassword(field.id)} className="p-1.5 hover:bg-white/5 text-zinc-400 hover:text-white rounded-lg shrink-0">
                       {showCustomPasswords[field.id] ? <EyeOff size={13} /> : <Eye size={13} />}
                     </button>
                   )}
-                  <button type="button" onClick={() => copyToClipboard(field.value)} className="p-1.5 hover:bg-white/5 text-zinc-400 hover:text-white rounded-lg">
+                  <button type="button" onClick={() => copyToClipboard(field.value)} className="p-1.5 hover:bg-white/5 text-zinc-400 hover:text-white rounded-lg shrink-0">
                     <Copy size={13} />
                   </button>
-                  {field.field_type === 'Text' && (
-                    <button type="button" onClick={() => handleImportFile(idx)} className="p-1.5 hover:bg-white/5 text-zinc-400 hover:text-white rounded-lg flex items-center gap-1 text-[11px]">
-                      <Upload size={12} />
-                    </button>
-                  )}
                 </div>
               </div>
             )
@@ -246,6 +262,7 @@ export default function EntryDetailForm({ vault, isMobile }: Props) {
               <span className="text-[10px] text-zinc-500 uppercase tracking-widest font-semibold ml-1 mr-2">Thêm trường:</span>
               <button type="button" onClick={() => handleAddCustomField('Text')} className="px-3 py-1.5 bg-white/5 hover:bg-white/10 rounded-full text-[11px] font-medium text-white transition-colors border border-white/5 flex items-center gap-1"><Plus size={12}/> Văn bản</button>
               <button type="button" onClick={() => handleAddCustomField('Password')} className="px-3 py-1.5 bg-white/5 hover:bg-white/10 rounded-full text-[11px] font-medium text-white transition-colors border border-white/5 flex items-center gap-1"><Plus size={12}/> Mật khẩu</button>
+              <button type="button" onClick={() => handleAddCustomField('Multiline')} className="px-3 py-1.5 bg-white/5 hover:bg-white/10 rounded-full text-[11px] font-medium text-white transition-colors border border-white/5 flex items-center gap-1"><Plus size={12}/> Nhiều dòng</button>
             </div>
           )}
 

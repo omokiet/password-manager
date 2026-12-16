@@ -1,11 +1,13 @@
 use std::fs;
+use std::path::PathBuf;
+use tauri_app_lib::commands::{change_master_password_at, create_vault_at, unlock_vault_at, AppState};
 use tauri_app_lib::crypto::{derive_key, generate_salt};
 use tauri_app_lib::db::{add_entry, create_vault, get_all_entries, open_vault, update_entry};
 use tauri_app_lib::models::{CustomField, CustomFieldType, PasswordEntry};
 
-fn get_temp_test_db(name: &str) -> String {
+fn get_temp_test_db(name: &str) -> PathBuf {
     let id = uuid::Uuid::new_v4().to_string();
-    let path = format!("./{}_{}.db", id, name);
+    let path = std::env::temp_dir().join(format!("{}_{}.db", id, name));
     let _ = fs::remove_file(&path);
     path
 }
@@ -44,6 +46,7 @@ fn test_password_history_capped_at_five() {
     assert_eq!(current.password_history.last().unwrap().old_password, "pass_updated_6");
     assert_eq!(current.password, "pass_updated_7");
 
+    drop(conn);
     let _ = fs::remove_file(&path);
 }
 
@@ -97,13 +100,14 @@ fn test_rekey_workflow() {
     assert_eq!(all[0].title, "Test Rekey");
     assert_eq!(all[0].custom_fields[0].value, "1234");
 
+    drop(new_conn);
     let _ = fs::remove_file(&path);
 }
 
 #[test]
 fn test_backup_data_format_and_integrity() {
     let path = get_temp_test_db("test_backup");
-    let salt_path = format!("{}.salt", path);
+    let salt_path = path.with_extension("salt");
     let key = vec![42u8; 32];
 
     create_vault(&path, &key).expect("Create vault failed");
@@ -133,5 +137,34 @@ fn test_backup_data_format_and_integrity() {
 
     let _ = fs::remove_file(&path);
     let _ = fs::remove_file(&salt_path);
+}
+
+#[test]
+fn test_create_unlock_and_change_master_password_commands() {
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("vault.db");
+    let state = AppState::default();
+
+    assert!(create_vault_at("short", &path, &state).is_err());
+    assert!(!path.with_extension("salt").exists());
+
+    create_vault_at("InitialPass123!", &path, &state).unwrap();
+    assert!(path.with_extension("salt").exists());
+    assert!(create_vault_at("InitialPass123!", &path, &state).is_err());
+
+    *state.db_conn.lock().unwrap() = None;
+    assert!(unlock_vault_at("WrongPass123!", &path, &state).is_err());
+    unlock_vault_at("InitialPass123!", &path, &state).unwrap();
+
+    assert!(change_master_password_at("WrongOld!", "NewPass123!", &path, &state).is_err());
+    change_master_password_at("InitialPass123!", "NewMasterPass456!", &path, &state).unwrap();
+
+    *state.db_conn.lock().unwrap() = None;
+    assert!(unlock_vault_at("InitialPass123!", &path, &state).is_err());
+    unlock_vault_at("NewMasterPass456!", &path, &state).unwrap();
+
+    *state.db_conn.lock().unwrap() = None;
+    let _ = fs::remove_dir_all(&dir);
 }
 

@@ -1,4 +1,5 @@
 import { PasswordEntry } from '../types';
+import { getPasswordStrength } from '../utils/passwordStrength';
 import { Activity, AlertTriangle, Clock, Copy, ShieldAlert, CheckCircle2, ArrowLeft, Home } from 'lucide-react';
 
 interface Props {
@@ -9,17 +10,7 @@ interface Props {
 }
 
 export default function HealthDashboard({ entries, onBack, onHome, onEdit }: Props) {
-  const getStrength = (pwd: string) => {
-    let score = 0;
-    if (pwd.length >= 8) score++;
-    if (pwd.length >= 12) score++;
-    if (/[A-Z]/.test(pwd)) score++;
-    if (/[0-9]/.test(pwd)) score++;
-    if (/[^a-zA-Z0-9]/.test(pwd)) score++;
-    return score;
-  };
-
-  const weakEntries = entries.filter(e => getStrength(e.password) < 3);
+  const weakEntries = entries.filter(e => getPasswordStrength(e.password) < 3);
   
   const passwordCounts = new Map<string, number>();
   entries.forEach(e => {
