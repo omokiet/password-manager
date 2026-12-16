@@ -8,40 +8,16 @@ Bảng theo dõi các vấn đề kỹ thuật, lỗ hổng bảo mật, lỗi l
 
 ## Lộ Trình Ưu Tiên Xử Lý (Triage Order)
 
-| Thứ tự | Nhóm / Đợt | Hạng mục | Mức độ | Lý do xử lý trước |
-| :--- | :--- | :--- | :--- | :--- |
-| **1** | **~~Đợt 1 — Khẩn cấp (Blocker / Vỡ tính năng)~~** | ~~`#22`, `#21`, `#18`, `#19`~~ | **P0 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-1-critical-bugs` (test pass). |
-| **2** | **Đợt 2 — Bảo mật IPC & Toàn vẹn Vault** *(Ưu tiên tiếp theo)* | `#13`, `#20`, `#12` | **P0** | Chống đọc/dump file khi chưa mở khóa & tắt CSP (`#13`), chống race condition hỏng snapshot DB khi backup (`#20`), và chống kẹt vault vĩnh viễn khi crash rekey/restore lỗi (`#12`). |
-| **3** | **Đợt 3 — Bảo mật nâng cao & Logic Core** | `#24`, `#23`, `#25` | **P1** | Bảo vệ refresh token khỏi plaintext trên đĩa (`#24`), thay `Math.random()` tạo PIN QR bằng CSPRNG (`#23`), sửa đụng độ `Object.prototype` trong Health Audit (`#25`). |
-| **4** | **Đợt 4 — Độ ổn định, Test & Tinh gọn (Lean)** | `#26`, `#27`, `#28`, `#32`, `#30`, `#31`, `#29` | **P2 / P3** | Sửa mất dòng `Multiline` (`#26`), bỏ nuốt lỗi DB (`#27`), dọn timer clipboard/toast (`#28`), tránh ghi salt sớm & panic mutex (`#32`), gỡ 5 dependency + code trùng (`#30`, `#31`) trước khi khóa chặt bằng bộ test thật (`#29`). |
+| Thứ tự | Nhóm / Đợt                                                     | Hạng mục                                        | Mức độ            | Lý do xử lý trước                                                                                                                                                                                                                 |
+| :----- | :------------------------------------------------------------- | :---------------------------------------------- | :---------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1**  | **~~Đợt 1 — Khẩn cấp (Blocker / Vỡ tính năng)~~**              | ~~`#22`, `#21`, `#18`, `#19`~~                  | **P0 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-1-critical-bugs` (test pass).                                                                                                                                                                       |
+| **2**  | **~~Đợt 2 — Bảo mật IPC & Toàn vẹn Vault~~**                   | ~~`#13`, `#20`, `#12`~~                         | **P0 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-2-vault-integrity` (chống đọc/dump khi khóa & bật CSP, snapshot WAL nhất quán, phục hồi `salt.tmp` & kiểm tra backup). |
+| **3**  | **Đợt 3 — Bảo mật nâng cao & Logic Core** _(Ưu tiên tiếp theo)_ | `#24`, `#23`, `#25`                             | **P1**            | Bảo vệ refresh token khỏi plaintext trên đĩa (`#24`), thay `Math.random()` tạo PIN QR bằng CSPRNG (`#23`), sửa đụng độ `Object.prototype` trong Health Audit (`#25`).                                                             |
+| **4**  | **Đợt 4 — Độ ổn định, Test & Tinh gọn (Lean)**                 | `#26`, `#27`, `#28`, `#32`, `#30`, `#31`, `#29` | **P2 / P3**       | Sửa mất dòng `Multiline` (`#26`), bỏ nuốt lỗi DB (`#27`), dọn timer clipboard/toast (`#28`), tránh ghi salt sớm & panic mutex (`#32`), gỡ 5 dependency + code trùng (`#30`, `#31`) trước khi khóa chặt bằng bộ test thật (`#29`). |
 
 ---
 
 ## Danh Sách Vấn Đề Đang Mở (Chưa Xử Lý — Xếp Theo Thứ Tự Xử Lý)
-
-### Mức độ P0: Khẩn Cấp (Vỡ Tính Năng, Mất Dữ Liệu, Bảo Mật Nghiêm Trọng)
-
-- [ ] **13. Lệnh IPC đọc file / backup chạy cả khi Vault bị khóa và `tauri.conf.json` đang tắt CSP**
-  - **Vị trí:** `src-tauri/src/commands.rs:L248-362`, `src-tauri/tauri.conf.json:L20-22`
-  - **Trạng thái:** CHƯA XỬ LÝ (P0 — Bảo mật IPC / WebView). *(Cập nhật từ backlog #13 cũ)*
-  - **Vấn đề:** `read_file_content` (`L248-257`), `export_backup` (`L268-294`), và `import_backup` (`L296-362`) không kiểm tra `ensure_vault_unlocked` hay giới hạn đường dẫn, trong khi `tauri.conf.json` để `"csp": null`. Bất kỳ script nào chạy trong WebView đều có thể đọc file `<=10KB` bất kỳ, dump `vault.db` + `vault.salt`, hoặc ghi đè vault ngay cả khi đang khóa.
-  - **Giải pháp:** Gọi `ensure_vault_unlocked(&state)?` trong `export_backup` và `read_file_content`, kiểm tra path hợp lệ (hoặc đọc qua scope dialog), yêu cầu xác nhận an toàn khi restore, và bật `csp` chặt trong `tauri.conf.json`.
-
-- [ ] **20. Đọc `vault.db` để sao lưu không khóa `db_conn`, gây race condition hỏng snapshot khi đang ghi**
-  - **Vị trí:** `src-tauri/src/commands.rs:L191-197, L268-278, L509-525`
-  - **Trạng thái:** CHƯA XỬ LÝ (P0 — Nguy cơ hỏng file sao lưu).
-  - **Vấn đề:** `gdrive_upload_backup` gọi `ensure_vault_unlocked` (lấy rồi nhả lock `db_conn` ngay lập tức), còn `export_backup` thậm chí không chạm `db_conn` trước khi gọi `fs::read(&path)`. Nếu lệnh ghi (`add_entry`/`update_entry`) chạy song song ở luồng khác, file `.vaultbak` có thể đọc phải trang SQLite ghi dở.
-  - **Giải pháp:** Giữ khóa `state.db_conn` hoặc xuất snapshot nhất quán bằng SQLite `VACUUM INTO` / Online Backup API trước khi đóng gói backup.
-
-- [ ] **12. Crash giữa `PRAGMA rekey` và rename salt làm hỏng vĩnh viễn khóa Vault; `import_backup` thiếu kiểm tra file rỗng / `file_id`**
-  - **Vị trí:** `src-tauri/src/commands.rs:L96-117, L155-183, L296-362`, `src-tauri/src/gdrive.rs:L125-135, L273-278`
-  - **Trạng thái:** CHƯA XỬ LÝ (P0 — Mất dữ liệu vĩnh viễn). *(Mở rộng từ backlog #12 cũ)*
-  - **Vấn đề:**
-    1. Sau `PRAGMA rekey` (`L164`), DB đã dùng khóa mới nhưng nếu mất điện trước `fs::rename(&temp_salt_path, &salt_path)` (`L173`), đĩa chỉ dùng lại `vault.salt` cũ vì `unlock_vault` (`L106-111`) không kiểm tra `vault.salt.tmp`.
-    2. `import_backup` và `validate_cloud_backup_payload` chấp nhận payload hex rỗng (`{"db":"","salt":""}`), `import_backup` ngắt `*state.db_conn = None` (`L314`) trước khi thử mở kiểm tra file DB, xóa nhầm `.db.bak` (`L341`) nếu rename `tmp_db` lỗi, và `download_file` (`gdrive.rs:L276`) ghép trực tiếp `file_id` chưa kiểm tra vào URL.
-  - **Giải pháp:** Lưu metadata khôi phục rekey (hoặc để `unlock_vault` thử `vault.salt.tmp` và hoàn tất rename nếu cần); kiểm tra `db_bytes`/`salt_bytes` khác rỗng và mở thử SQLCipher (nếu có key) hoặc header hợp lệ trước khi ghi đè `.bak`; validate `file_id` chỉ gồm `[A-Za-z0-9_-]+`.
-
----
 
 ### Mức độ P1: Bảo Mật Nâng Cao & Lỗi Logic Core
 
@@ -118,21 +94,24 @@ Bảng theo dõi các vấn đề kỹ thuật, lỗ hổng bảo mật, lỗi l
 ## Lịch Sử Các Vấn Đề Đã Xử Lý (Resolved Archive)
 
 - [x] **1. Lỗi ACL chặn ghi file khi Export Backup** (`src/components/SettingsPanel.tsx`, `src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: Backend ghi trực tiếp từ `target_path` thay vì `writeTextFile` qua WebView ACL.
-- [x] **2. Nguy cơ hỏng Vault vĩnh viễn khi Restore thất bại nửa chừng (Non-atomic Restore)** (`src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: Tạo `.bak` và rollback khi đổi tên file salt thất bại *(cần hoàn thiện thêm theo #12)*.
+- [x] **2. Nguy cơ hỏng Vault vĩnh viễn khi Restore thất bại nửa chừng (Non-atomic Restore)** (`src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: Tạo `.bak` và rollback khi đổi tên file salt thất bại _(cần hoàn thiện thêm theo #12)_.
 - [x] **3. Lệch đơn vị thời gian (Seconds vs Milliseconds) làm sai điểm bảo mật** (`src/components/HealthDashboard.tsx`) — ĐÃ XỬ LÝ: Chuẩn hóa `updated_at` sang mili-giây.
 - [x] **4. Plaintext Password trong struct `PasswordEntry` không được Zeroize khỏi bộ nhớ** (`src-tauri/src/models.rs`) — ĐÃ XỬ LÝ: Derive `Zeroize, ZeroizeOnDrop`.
-- [x] **5. Tầng IPC Commands có 0% Test Coverage** (`src-tauri/tests/commands_test.rs`) — ĐÃ XỬ LÝ một phần *(chỉ mới test `db`/model, chưa test `commands.rs` — theo dõi tiếp ở #29)*.
-- [x] **6. Màn hình Cài đặt `SettingsPanel.tsx` không có bài test nào** (`src/components/__tests__/SettingsPanel.test.tsx`, `HealthDashboard.test.tsx`) — ĐÃ XỬ LÝ phần cơ bản *(theo dõi test restore ở #29)*.
-- [x] **7. Rò rỉ file rác `salt.tmp` khi đổi mật khẩu chủ thất bại** (`src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ trong nhánh lỗi `PRAGMA rekey`/`rename` *(trường hợp gọi khi vault khóa xử lý ở #32)*.
+- [x] **5. Tầng IPC Commands có 0% Test Coverage** (`src-tauri/tests/commands_test.rs`) — ĐÃ XỬ LÝ một phần _(chỉ mới test `db`/model, chưa test `commands.rs` — theo dõi tiếp ở #29)_.
+- [x] **6. Màn hình Cài đặt `SettingsPanel.tsx` không có bài test nào** (`src/components/__tests__/SettingsPanel.test.tsx`, `HealthDashboard.test.tsx`) — ĐÃ XỬ LÝ phần cơ bản _(theo dõi test restore ở #29)_.
+- [x] **7. Rò rỉ file rác `salt.tmp` khi đổi mật khẩu chủ thất bại** (`src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ trong nhánh lỗi `PRAGMA rekey`/`rename` _(trường hợp gọi khi vault khóa xử lý ở #32)_.
 - [x] **8. Dead Code: Mã hóa AES-256-GCM không sử dụng** (`src-tauri/src/crypto.rs`, `src-tauri/Cargo.toml`) — ĐÃ XỬ LÝ.
 - [x] **9. Lãng phí RAM khi gửi toàn bộ chuỗi Hex DB qua WebView** (`src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ cho luồng `export_backup`.
 - [x] **10. Chưa vô hiệu hóa nút bấm (disabled) khi đang xử lý tác vụ** (`src/components/SettingsPanel.tsx`) — ĐÃ XỬ LÝ.
 - [x] **11. `useVault` không cập nhật ID sau khi thêm entry mới, gây trùng lặp bản ghi khi sửa tiếp** (`src/shared/hooks/useVault.ts:L106-114`) — ĐÃ XỬ LÝ.
+- [x] **12. Crash giữa `PRAGMA rekey` và rename salt làm hỏng vĩnh viễn khóa Vault; `import_backup` thiếu kiểm tra file rỗng / `file_id`** (`src-tauri/src/vault_files.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/db.rs`, `src-tauri/src/gdrive.rs`, `src/components/RestoreBackup.tsx`) — ĐÃ XỬ LÝ: Thêm `open_recovering` phục hồi `vault.salt.tmp`, kiểm tra payload rỗng + staging SQLCipher + `PRAGMA integrity_check` trước khi thay DB, validate `file_id`, và yêu cầu mật khẩu sao lưu khi restore.
+- [x] **13. Lệnh IPC đọc file / backup chạy cả khi Vault bị khóa và `tauri.conf.json` đang tắt CSP** (`src-tauri/src/commands.rs`, `src-tauri/capabilities/default.json`, `src-tauri/tauri.conf.json`, `src/components/RestoreBackup.tsx`, `src/components/VaultScreen.tsx`, `src/components/SettingsPanel.tsx`) — ĐÃ XỬ LÝ: Chuyển picker/xác nhận ghi đè sang backend có kiểm tra `ensure_vault_unlocked` + đường dẫn, siết `capabilities/default.json` và bật `csp`/`devCsp` chặt.
 - [x] **14. Màn hình Desktop bị che đen (Privacy Overlay) mỗi khi click sang cửa sổ khác** (`src/App.tsx`) — ĐÃ XỬ LÝ: Chuyển sang `document.visibilityState === 'hidden'`.
 - [x] **15. `window.prompt()` chặn thread và không hoạt động trên Mobile WebView** (`src/components/SettingsPanel.tsx`) — ĐÃ XỬ LÝ: Thay bằng modal xác nhận `CONFIRM`.
 - [x] **16. Trùng lặp hơn 500 dòng markup form chi tiết giữa DesktopDashboard và MobileDashboard** (`src/shared/components/EntryDetailForm.tsx`) — ĐÃ XỬ LÝ.
-- [x] **17. Sao lưu & Khôi phục Đám mây Cá nhân Google Drive Encrypted Cloud Backup (SPEC-002)** (`src-tauri/src/oauth.rs`, `src-tauri/src/gdrive.rs`, `src-tauri/src/commands.rs`, `src/components/SettingsPanel.tsx`, `src/components/GoogleDriveGuideModal.tsx`) — ĐÃ XỬ LÝ bản đầu *(các lỗi phát hiện qua Audit theo dõi tại #20, #24, #29)*.
+- [x] **17. Sao lưu & Khôi phục Đám mây Cá nhân Google Drive Encrypted Cloud Backup (SPEC-002)** (`src-tauri/src/oauth.rs`, `src-tauri/src/gdrive.rs`, `src-tauri/src/commands.rs`, `src/components/SettingsPanel.tsx`, `src/components/GoogleDriveGuideModal.tsx`) — ĐÃ XỬ LÝ bản đầu _(các lỗi phát hiện qua Audit theo dõi tại #24, #29)_.
 - [x] **18. Cloud restore giữ nguyên UI đã mở khóa trong khi backend đã khóa Database** (`src/App.tsx`, `src/components/VaultScreen.tsx`, `src/components/Dashboard.tsx`, `src/components/SettingsPanel.tsx`, `src/shared/hooks/useVault.ts`, `src/desktop/DesktopDashboard.tsx`, `src/mobile/MobileDashboard.tsx`) — ĐÃ XỬ LÝ: Gọi `onLock(notice)` thay vì `onHome()` sau khi khôi phục thành công từ Google Drive và hiển thị banner thông báo ở `VaultScreen`.
 - [x] **19. Xóa toàn bộ dữ liệu (`delete_all_entries`) nhưng UI React vẫn giữ nguyên danh sách cũ** (`src/shared/hooks/useVault.ts`, `src/components/SettingsPanel.tsx`, `src/desktop/DesktopDashboard.tsx`, `src/mobile/MobileDashboard.tsx`) — ĐÃ XỬ LÝ: Bổ sung `clearVaultState()` (reset toàn bộ filter/selection/history/QR state + `loadEntries()`) truyền qua `onVaultCleared` và gọi trong `handleDeleteAll`.
+- [x] **20. Đọc `vault.db` để sao lưu không khóa `db_conn`, gây race condition hỏng snapshot khi đang ghi** (`src-tauri/src/vault_files.rs`, `src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: Dùng `snapshot()` giữ mutex `db_conn` và chạy `PRAGMA wal_checkpoint(TRUNCATE)` trước khi đọc `vault.db` + `vault.salt`.
 - [x] **21. OAuth loopback listener sập ở kết nối đầu (`/favicon.ico` / preconnect), thiếu CSRF `state` và thiếu URL-decode `code`** (`src-tauri/src/oauth.rs`, `src-tauri/src/commands.rs`, `src/components/SettingsPanel.tsx`, `src-tauri/tests/oauth_test.rs`) — ĐÃ XỬ LÝ: Thêm CSRF `state` (constant-time compare), `percent_decode`, bỏ qua kết nối rỗng/preconnect và trả 404 cho `/favicon.ico`, khóa vòng `Arc::ptr_eq` cho `auth_canceller`, và chặn toast lỗi giả trên UI khi user hủy đăng nhập.
-- [x] **22. GitHub Actions release build thiếu `GDRIVE_CLIENT_ID` và `GDRIVE_CLIENT_SECRET`** (`.github/workflows/release.yml`, `src-tauri/build.rs`) — ĐÃ XỬ LÝ: Bổ sung step kiểm tra + truyền secrets Google Drive vào `tauri-action`, đồng thời chặn env rỗng ghi đè `.env` trong `build.rs`. *(Lưu ý: cần cấu hình `GDRIVE_CLIENT_ID` & `GDRIVE_CLIENT_SECRET` trên GitHub Repository Secrets trước khi gắn tag release).*
+- [x] **22. GitHub Actions release build thiếu `GDRIVE_CLIENT_ID` và `GDRIVE_CLIENT_SECRET`** (`.github/workflows/release.yml`, `src-tauri/build.rs`) — ĐÃ XỬ LÝ: Bổ sung step kiểm tra + truyền secrets Google Drive vào `tauri-action`, đồng thời chặn env rỗng ghi đè `.env` trong `build.rs`. _(Lưu ý: cần cấu hình `GDRIVE_CLIENT_ID` & `GDRIVE_CLIENT_SECRET` trên GitHub Repository Secrets trước khi gắn tag release)._

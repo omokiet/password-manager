@@ -8,6 +8,7 @@ pub mod error;
 pub mod gdrive;
 pub mod models;
 pub mod oauth;
+mod vault_files;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

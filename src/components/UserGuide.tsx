@@ -183,7 +183,7 @@ export default function UserGuide({ onBack, onHome }: Props) {
           </div>
           <div>
             <p className="font-medium text-white mb-2">Khôi phục từ bản sao lưu</p>
-            <p>Trên <strong className="text-white">màn hình khóa</strong> (trước khi đăng nhập), nhấn <strong className="text-white">"Khôi phục từ bản sao lưu"</strong> ở cuối trang → chọn file <code className="px-1.5 py-0.5 bg-white/10 rounded text-[11px]">.vaultbak</code>. Sau đó đăng nhập bằng mật khẩu chủ của bản sao lưu đó.</p>
+            <p>Mở khóa Vault rồi vào <strong className="text-white">Cài đặt → Khôi phục từ bản sao lưu</strong>. Nếu chưa có Vault, bạn có thể chọn khôi phục ngay trên màn hình khởi tạo. Chọn tệp .vaultbak, nhập mật khẩu chủ của bản sao lưu và xác nhận. Sau khi khôi phục, dùng mật khẩu đó để mở khóa.</p>
           </div>
           <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-300 flex gap-3 items-start">
             <Trash2 size={16} className="mt-0.5 shrink-0 text-red-400" />

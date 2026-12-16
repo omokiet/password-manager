@@ -4,14 +4,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SettingsPanel from '../SettingsPanel';
 
 const mockInvoke = vi.fn();
-const mockSave = vi.fn();
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: any[]) => mockInvoke(...args),
-}));
-
-vi.mock('@tauri-apps/plugin-dialog', () => ({
-  save: (...args: any[]) => mockSave(...args),
 }));
 
 describe('SettingsPanel Component', () => {
@@ -60,8 +55,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('handles export backup successfully with user selected path', async () => {
-    mockSave.mockResolvedValue('C:\\backups\\my_vault.vaultbak');
-    mockInvoke.mockResolvedValue(undefined);
+    mockInvoke.mockImplementation(async cmd => cmd === 'export_backup' ? 'C:\\backups\\my_vault.vaultbak' : undefined);
 
     renderSettingsPanel();
     
@@ -69,10 +63,7 @@ describe('SettingsPanel Component', () => {
     await userEvent.click(exportBtn);
 
     await waitFor(() => {
-      expect(mockSave).toHaveBeenCalledTimes(1);
-      expect(mockInvoke).toHaveBeenCalledWith('export_backup', {
-        targetPath: 'C:\\backups\\my_vault.vaultbak',
-      });
+      expect(mockInvoke).toHaveBeenCalledWith('export_backup');
       expect(mockShowToast).toHaveBeenCalledWith(
         expect.stringContaining('C:\\backups\\my_vault.vaultbak')
       );
@@ -80,7 +71,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('aborts export if user cancels the save dialog', async () => {
-    mockSave.mockResolvedValue(null);
+    mockInvoke.mockResolvedValue(null);
 
     renderSettingsPanel();
     
@@ -88,9 +79,25 @@ describe('SettingsPanel Component', () => {
     await userEvent.click(exportBtn);
 
     await waitFor(() => {
-      expect(mockSave).toHaveBeenCalledTimes(1);
-      expect(mockInvoke).not.toHaveBeenCalledWith('export_backup', expect.anything());
+      expect(mockInvoke).toHaveBeenCalledWith('export_backup');
+      expect(mockShowToast).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps the current vault open and clears the password after a rejected local restore', async () => {
+    mockInvoke.mockImplementation(async cmd => {
+      if (cmd === 'import_backup') throw 'Sai mật khẩu';
+      return { is_connected: false };
+    });
+    renderSettingsPanel();
+    const file = new File(['{}'], 'backup.vaultbak');
+    await userEvent.upload(screen.getByLabelText('Chọn tệp sao lưu'), file);
+    const password = screen.getByLabelText('Mật khẩu chủ của bản sao lưu');
+    await userEvent.type(password, 'wrong-pass');
+    await userEvent.click(screen.getByRole('button', { name: 'Khôi phục ngay' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sai mật khẩu');
+    expect(password).toHaveValue('');
+    expect(mockOnLock).not.toHaveBeenCalled();
   });
 
   it('shows in-app confirmation modal and deletes all entries only when CONFIRM is typed', async () => {
@@ -207,10 +214,12 @@ describe('SettingsPanel Component', () => {
     await userEvent.click(restoreBtn);
 
     const confirmBtn = screen.getByRole('button', { name: 'Khôi phục ngay' });
+    expect(confirmBtn).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Mật khẩu chủ của bản sao lưu'), 'backup-pass');
     await userEvent.click(confirmBtn);
 
     await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith('gdrive_restore_backup', { fileId: 'cloud_file_1' });
+      expect(mockInvoke).toHaveBeenCalledWith('gdrive_restore_backup', { fileId: 'cloud_file_1', password: 'backup-pass' });
       expect(mockOnLock).toHaveBeenCalledWith(
         'Khôi phục từ Google Drive thành công! Vui lòng mở khóa bằng mật khẩu chủ của bản sao lưu.'
       );

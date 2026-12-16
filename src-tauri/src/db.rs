@@ -53,10 +53,13 @@ pub fn open_vault<P: AsRef<Path>>(path: P, key: &[u8]) -> Result<Connection> {
         return Err(AppError::DatabaseError("File Vault không tồn tại".into()));
     }
 
+    if path.as_ref().metadata().map_err(|e| AppError::DatabaseError(e.to_string()))?.len() == 0 {
+        return Err(AppError::DatabaseError("File Vault trống".into()));
+    }
     let conn = open_connection(&path, key)?;
 
     // Test key bằng cách query schema. Nếu sai key, SQLCipher sẽ báo file bị hỏng/mã hóa.
-    conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+    conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'entries' HAVING count(*) = 1", [], |_| Ok(()))
         .map_err(|_| AppError::DatabaseError("Sai mật khẩu hoặc file hỏng".into()))?;
 
     Ok(conn)

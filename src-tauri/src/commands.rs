@@ -1,4 +1,8 @@
 use std::fs;
+use std::io::{Read, Write};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri_plugin_fs::FsExt;
+use crate::vault_files::{open_recovering, replace_synced, restore, snapshot, write_synced};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +17,7 @@ use crate::error::{AppError, Result};
 use crate::gdrive::{
     delete_stored_auth, download_file, format_utc_timestamp, get_fresh_access_token,
     list_appdata_backups, load_stored_auth, save_stored_auth, upload_to_appdata,
-    validate_cloud_backup_payload, CloudBackupItem, DEFAULT_CLIENT_ID, DEFAULT_CLIENT_SECRET,
+    validate_file_id, CloudBackupItem, DEFAULT_CLIENT_ID, DEFAULT_CLIENT_SECRET,
 };
 use crate::oauth::{
     build_auth_url, exchange_code_for_tokens, generate_oauth_state, generate_pkce_pair,
@@ -24,7 +28,6 @@ const VAULT_FILENAME: &str = "vault.db";
 
 pub struct AppState {
     pub db_conn: Mutex<Option<rusqlite::Connection>>,
-    pub vault_path: Mutex<Option<PathBuf>>,
     pub auth_canceller: Mutex<Option<Arc<AtomicBool>>>,
 }
 
@@ -32,9 +35,14 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             db_conn: Mutex::new(None),
-            vault_path: Mutex::new(None),
             auth_canceller: Mutex::new(None),
         }
+    }
+}
+
+impl AppState {
+    pub(crate) fn lock_db(&self) -> Result<std::sync::MutexGuard<'_, Option<rusqlite::Connection>>> {
+        self.db_conn.lock().map_err(|_| AppError::DatabaseError("Lỗi đồng bộ Vault".into()))
     }
 }
 
@@ -71,7 +79,8 @@ pub fn create_vault(password: &str, app: AppHandle, state: State<'_, AppState>) 
     }
 
     let path = resolve_vault_path(&app)?;
-    if path.exists() {
+    let mut guard = state.lock_db()?;
+    if path.try_exists().map_err(file_error)? || guard.is_some() {
         return Err(AppError::VaultAlreadyExists);
     }
 
@@ -86,40 +95,21 @@ pub fn create_vault(password: &str, app: AppHandle, state: State<'_, AppState>) 
 
     let conn = db_open_vault(&path, key.as_ref())?;
 
-    *state.db_conn.lock().unwrap() = Some(conn);
-    *state.vault_path.lock().unwrap() = Some(path);
-
+    *guard = Some(conn);
     Ok(())
 }
 
 #[tauri::command]
 pub fn unlock_vault(password: &str, app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let path = resolve_vault_path(&app)?;
-    let salt_path = get_salt_path(&path);
-
-    if !path.exists() || !salt_path.exists() {
-        return Err(AppError::DatabaseError(
-            "Không tìm thấy Vault hoặc file Salt".into(),
-        ));
-    }
-
-    let salt = fs::read_to_string(&salt_path)
-        .map_err(|_| AppError::DatabaseError("Không thể đọc file Salt".into()))?;
-
-    let key = derive_key(password, &salt)?;
-
-    let conn = db_open_vault(&path, key.as_ref())?;
-
-    *state.db_conn.lock().unwrap() = Some(conn);
-    *state.vault_path.lock().unwrap() = Some(path);
-
+    let mut guard = state.lock_db()?;
+    *guard = Some(open_recovering(&path, password)?);
     Ok(())
 }
 
 #[tauri::command]
 pub fn lock_vault(state: State<'_, AppState>) -> Result<()> {
-    *state.db_conn.lock().unwrap() = None;
-    *state.vault_path.lock().unwrap() = None;
+    *state.lock_db()? = None;
     Ok(())
 }
 
@@ -139,6 +129,7 @@ pub fn change_master_password(
     let path = resolve_vault_path(&app)?;
     let salt_path = get_salt_path(&path);
 
+    let mut conn_guard = get_connection(&state)?;
     let old_salt = fs::read_to_string(&salt_path)
         .map_err(|_| AppError::DatabaseError("Không thể đọc file Salt cũ".into()))?;
 
@@ -153,10 +144,7 @@ pub fn change_master_password(
 
     // 3. Write temp salt to avoid corrupting current state
     let temp_salt_path = salt_path.with_extension("salt.tmp");
-    fs::write(&temp_salt_path, &new_salt)
-        .map_err(|e| AppError::DatabaseError(format!("Không thể lưu salt tạm: {}", e)))?;
-
-    let conn_guard = get_connection(&state)?;
+    replace_synced(&temp_salt_path, new_salt.as_bytes())?;
     let conn = conn_guard.as_ref().unwrap();
 
     // 4. Rekey SQLCipher
@@ -171,13 +159,10 @@ pub fn change_master_password(
 
     // 5. Atomic rename to finalize
     if let Err(e) = fs::rename(&temp_salt_path, &salt_path) {
-        // Rollback rekey if file operation failed
-        let hex_old_key = hex::encode(old_key.as_slice());
-        let _ = conn.execute_batch(&format!("PRAGMA rekey = \"x'{}'\";", hex_old_key));
-        let _ = fs::remove_file(&temp_salt_path);
-        return Err(AppError::DatabaseError(format!(
-            "Lỗi ghi đè salt mới, đã rollback: {}",
-            e
+        // Preserve the synced salt for unlock; do not rekey a second time.
+        *conn_guard = None;
+        return Err(AppError::VaultLockedAfterError(format!(
+            "Mở lại bằng mật khẩu mới để hoàn tất đổi mật khẩu: {e}"
         )));
     }
 
@@ -188,18 +173,15 @@ pub fn change_master_password(
 // CRUD Commands cho Entries
 // ==========================================
 
-fn ensure_vault_unlocked(state: &State<'_, AppState>) -> Result<()> {
-    let conn = state.db_conn.lock().unwrap();
-    if conn.is_none() {
-        return Err(AppError::DatabaseError("Vault đang bị khóa".into()));
-    }
+fn ensure_vault_unlocked(state: &AppState) -> Result<()> {
+    drop(get_connection(state)?);
     Ok(())
 }
 
-fn get_connection<'a>(
-    state: &'a State<'_, AppState>,
-) -> Result<std::sync::MutexGuard<'a, Option<rusqlite::Connection>>> {
-    let conn = state.db_conn.lock().unwrap();
+pub(crate) fn get_connection(
+    state: &AppState,
+) -> Result<std::sync::MutexGuard<'_, Option<rusqlite::Connection>>> {
+    let conn = state.lock_db()?;
     if conn.is_none() {
         return Err(AppError::DatabaseError("Vault đang bị khóa".into()));
     }
@@ -246,119 +228,88 @@ pub fn get_all_entries(state: State<'_, AppState>) -> Result<Vec<crate::models::
 }
 
 #[tauri::command]
-pub fn read_file_content(file_path: String) -> Result<String> {
-    let metadata = fs::metadata(&file_path)
-        .map_err(|e| AppError::DatabaseError(format!("Không thể đọc thông tin tệp: {}", e)))?;
-    if metadata.len() > 10240 {
+pub async fn read_file_content(app: AppHandle, state: State<'_, AppState>) -> Result<Option<String>> {
+    ensure_vault_unlocked(&state)?;
+    let Some(selected) = app.dialog().file()
+        .add_filter("Tệp văn bản", &["txt", "md", "csv", "pem", "json"])
+        .blocking_pick_file() else { return Ok(None) };
+    let _guard = get_connection(&state)?;
+    if let Some(path) = selected.as_path() {
+        let resolved = path.canonicalize().map_err(file_error)?;
+        let private = resolve_vault_path(&app)?.parent().unwrap().canonicalize().map_err(file_error)?;
+        if resolved.starts_with(private) || !resolved.is_file() {
+            return Err(AppError::DatabaseError("Không thể nhập tệp này".into()));
+        }
+    }
+    let mut options = tauri_plugin_fs::OpenOptions::new();
+    options.read(true);
+    let file = app.fs().open(selected, options).map_err(file_error)?;
+    let mut bytes = Vec::new();
+    file.take(10241).read_to_end(&mut bytes).map_err(file_error)?;
+    if bytes.len() > 10240 {
         return Err(AppError::DatabaseError("Tệp quá lớn (vượt quá 10KB)".into()));
     }
-    fs::read_to_string(&file_path)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi đọc tệp: {}", e)))
+    String::from_utf8(bytes).map(Some)
+        .map_err(|_| AppError::DatabaseError("Tệp không phải văn bản UTF-8".into()))
 }
 
-// ==========================================
-// Backup & Restore
-// ==========================================
-#[derive(serde::Serialize, serde::Deserialize)]
-struct BackupData {
-    db: String,
-    salt: String,
+fn file_error(err: std::io::Error) -> AppError {
+    AppError::DatabaseError(format!("Lỗi truy cập tệp: {err}"))
 }
 
 #[tauri::command]
-pub fn export_backup(target_path: String, app: AppHandle) -> Result<()> {
-    let path = resolve_vault_path(&app)?;
-    let salt_path = get_salt_path(&path);
-
-    if !path.exists() || !salt_path.exists() {
-        return Err(AppError::DatabaseError("Không tìm thấy dữ liệu Vault để sao lưu".into()));
+pub async fn export_backup(app: AppHandle, state: State<'_, AppState>) -> Result<Option<String>> {
+    ensure_vault_unlocked(&state)?;
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    let Some(target) = app.dialog().file().add_filter("Vault Backup", &["vaultbak"])
+        .set_file_name(format!("backup_{}.vaultbak", format_utc_timestamp(now.as_secs())))
+        .blocking_save_file() else { return Ok(None) };
+    let json = snapshot(&state, &resolve_vault_path(&app)?)?;
+    if let Some(path) = target.as_path() {
+        if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("vaultbak")) {
+            return Err(AppError::DatabaseError("Hãy chọn tệp .vaultbak".into()));
+        }
+        // Replace the selected directory entry, never truncate a linked file.
+        let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        write_synced(&temp, json.as_bytes())?;
+        if let Err(e) = fs::rename(&temp, path) {
+            let _ = fs::remove_file(temp);
+            return Err(file_error(e));
+        }
+    } else {
+        // Android document providers return content URIs instead of filesystem paths.
+        let mut options = tauri_plugin_fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        let mut file = app.fs().open(target.clone(), options).map_err(file_error)?;
+        file.write_all(json.as_bytes()).map_err(file_error)?;
+        file.flush().map_err(file_error)?;
     }
+    Ok(Some(target.to_string()))
+}
 
-    let db_bytes =
-        fs::read(&path).map_err(|e| AppError::DatabaseError(format!("Lỗi đọc DB: {}", e)))?;
-    let salt_bytes = fs::read(&salt_path)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi đọc Salt: {}", e)))?;
-
-    let backup = BackupData {
-        db: hex::encode(db_bytes),
-        salt: hex::encode(salt_bytes),
-    };
-
-    let backup_json = serde_json::to_string(&backup)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi tạo backup: {}", e)))?;
-
-    fs::write(&target_path, backup_json)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi ghi file sao lưu: {}", e)))?;
-
+fn confirm_replace(app: &AppHandle) -> Result<()> {
+    if !app.dialog().message("Thay toàn bộ dữ liệu Vault hiện tại bằng bản sao lưu đã chọn?")
+        .title("Xác nhận khôi phục")
+        .buttons(MessageDialogButtons::OkCancelCustom("Thay thế".into(), "Hủy".into()))
+        .blocking_show() {
+        return Err(AppError::DatabaseError("Đã hủy khôi phục".into()));
+    }
     Ok(())
 }
 
 #[tauri::command]
-pub fn import_backup(
+pub async fn import_backup(
     backup_json: String,
+    password: String,
+    initial: bool,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<()> {
-    let backup: BackupData = serde_json::from_str(&backup_json)
-        .map_err(|_| AppError::DatabaseError("Dữ liệu backup không hợp lệ".into()))?;
-
-    let db_bytes =
-        hex::decode(&backup.db).map_err(|_| AppError::DatabaseError("Lỗi giải mã DB".into()))?;
-    let salt_bytes = hex::decode(&backup.salt)
-        .map_err(|_| AppError::DatabaseError("Lỗi giải mã Salt".into()))?;
-
-    let path = resolve_vault_path(&app)?;
-    let salt_path = get_salt_path(&path);
-
-    // Đóng kết nối DB để nhả file handle trước khi ghi đè
-    *state.db_conn.lock().unwrap() = None;
-    *state.vault_path.lock().unwrap() = None;
-
-    let tmp_db = path.with_extension("db.tmp");
-    let tmp_salt = salt_path.with_extension("salt.tmp");
-
-    fs::write(&tmp_db, &db_bytes)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi ghi file DB tạm: {}", e)))?;
-    if let Err(e) = fs::write(&tmp_salt, &salt_bytes) {
-        let _ = fs::remove_file(&tmp_db);
-        return Err(AppError::DatabaseError(format!("Lỗi ghi file Salt tạm: {}", e)));
+    if !initial {
+        ensure_vault_unlocked(&state)?;
+        confirm_replace(&app)?;
     }
-
-    // Tạo bản sao lưu an toàn trước khi rename để tránh hỏng dữ liệu nửa chừng
-    let bak_db = path.with_extension("db.bak");
-    let bak_salt = salt_path.with_extension("salt.bak");
-
-    if path.exists() {
-        let _ = fs::copy(&path, &bak_db);
-    }
-    if salt_path.exists() {
-        let _ = fs::copy(&salt_path, &bak_salt);
-    }
-
-    if let Err(e) = fs::rename(&tmp_db, &path) {
-        let _ = fs::remove_file(&tmp_db);
-        let _ = fs::remove_file(&tmp_salt);
-        let _ = fs::remove_file(&bak_db);
-        let _ = fs::remove_file(&bak_salt);
-        return Err(AppError::DatabaseError(format!("Lỗi restore DB: {}", e)));
-    }
-    if let Err(e) = fs::rename(&tmp_salt, &salt_path) {
-        if bak_db.exists() {
-            let _ = fs::copy(&bak_db, &path);
-        }
-        let _ = fs::remove_file(&tmp_salt);
-        let _ = fs::remove_file(&bak_db);
-        let _ = fs::remove_file(&bak_salt);
-        return Err(AppError::DatabaseError(format!(
-            "Lỗi restore Salt, đã rollback: {}",
-            e
-        )));
-    }
-
-    let _ = fs::remove_file(&bak_db);
-    let _ = fs::remove_file(&bak_salt);
-
-    Ok(())
+    restore(&state, &resolve_vault_path(&app)?, &backup_json, &password, initial)
 }
 
 // ==========================================
@@ -530,27 +481,7 @@ pub async fn gdrive_upload_backup(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<String> {
-    ensure_vault_unlocked(&state)?;
-
-    let path = resolve_vault_path(&app)?;
-    let salt_path = get_salt_path(&path);
-
-    if !path.exists() || !salt_path.exists() {
-        return Err(AppError::DatabaseError("Không tìm thấy dữ liệu Vault để sao lưu".into()));
-    }
-
-    let db_bytes = fs::read(&path)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi đọc DB: {}", e)))?;
-    let salt_bytes = fs::read(&salt_path)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi đọc Salt: {}", e)))?;
-
-    let backup = BackupData {
-        db: hex::encode(db_bytes),
-        salt: hex::encode(salt_bytes),
-    };
-
-    let backup_json = serde_json::to_string(&backup)
-        .map_err(|e| AppError::DatabaseError(format!("Lỗi tạo backup: {}", e)))?;
+    let backup_json = snapshot(&state, &resolve_vault_path(&app)?)?;
 
     let data_dir = app
         .path()
@@ -594,10 +525,13 @@ pub async fn gdrive_list_backups(
 #[tauri::command]
 pub async fn gdrive_restore_backup(
     file_id: String,
+    password: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<()> {
     ensure_vault_unlocked(&state)?;
+    validate_file_id(&file_id)?;
+    confirm_replace(&app)?;
 
     let data_dir = app
         .path()
@@ -608,9 +542,5 @@ pub async fn gdrive_restore_backup(
 
     let content = download_file(&access_token, &file_id).await?;
 
-    validate_cloud_backup_payload(&content)?;
-
-    import_backup(content, app, state)?;
-
-    Ok(())
+    restore(&state, &resolve_vault_path(&app)?, &content, &password, false)
 }

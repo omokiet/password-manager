@@ -13,10 +13,9 @@ import {
   CloudUpload,
   RefreshCw,
   LogOut,
-  AlertTriangle,
   RotateCw,
 } from 'lucide-react';
-import { save } from '@tauri-apps/plugin-dialog';
+import RestoreBackup from './RestoreBackup';
 import GoogleDriveGuideModal from './GoogleDriveGuideModal';
 import { CloudBackupItem, GDriveStatusResponse } from '../shared/types';
 
@@ -44,9 +43,7 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
   const [isConnectingGDrive, setIsConnectingGDrive] = useState(false);
   const [isBackingUpGDrive, setIsBackingUpGDrive] = useState(false);
   const [isLoadingBackups, setIsLoadingBackups] = useState(false);
-  const [showRestoreConfirmModal, setShowRestoreConfirmModal] = useState(false);
   const [selectedBackupForRestore, setSelectedBackupForRestore] = useState<CloudBackupItem | null>(null);
-  const [isRestoringGDrive, setIsRestoringGDrive] = useState(false);
 
   const fetchGDriveStatus = async () => {
     try {
@@ -132,20 +129,6 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
     }
   };
 
-  const confirmRestoreCloudBackup = async () => {
-    if (!selectedBackupForRestore) return;
-    setIsRestoringGDrive(true);
-    try {
-      await invoke('gdrive_restore_backup', { fileId: selectedBackupForRestore.id });
-      setShowRestoreConfirmModal(false);
-      onLock('Khôi phục từ Google Drive thành công! Vui lòng mở khóa bằng mật khẩu chủ của bản sao lưu.');
-    } catch (err: any) {
-      showToast(`Lỗi khôi phục: ${err?.toString() || err}`);
-    } finally {
-      setIsRestoringGDrive(false);
-    }
-  };
-
   const formatFileSize = (bytes?: number) => {
     if (!bytes) return '0 B';
     if (bytes < 1024) return `${bytes} B`;
@@ -191,6 +174,7 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
       setOldPassword('');
       setNewPassword('');
     } catch (err: any) {
+      if (String(err).startsWith('Vault đã khóa.')) return onLock(String(err));
       setStatus('error');
       setErrorMsg(err.toString());
     }
@@ -199,15 +183,8 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
   const handleExportBackup = async () => {
     setStatus('loading');
     try {
-      const filePath = await save({
-        filters: [{
-          name: 'Vault Backup',
-          extensions: ['vaultbak']
-        }],
-        defaultPath: `backup_${new Date().toISOString().split('T')[0]}.vaultbak`
-      });
+      const filePath = await invoke<string | null>('export_backup');
       if (filePath) {
-        await invoke('export_backup', { targetPath: filePath });
         setStatus('success');
         showToast(`Đã lưu bản sao lưu thành công tại: ${filePath}`);
       } else {
@@ -362,6 +339,7 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
                 <Download size={18} /> {status === 'loading' ? 'Đang sao lưu...' : 'Chọn nơi lưu & Tạo bản sao lưu'}
               </button>
             </div>
+            <RestoreBackup onRestored={onLock} />
           </div>
         </div>
 
@@ -476,11 +454,7 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedBackupForRestore(b);
-                              setShowRestoreConfirmModal(true);
-                            }}
-                            disabled={isRestoringGDrive}
+                            onClick={() => setSelectedBackupForRestore(b)}
                             className="px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all active:scale-95 shrink-0 cursor-pointer"
                           >
                             Khôi phục
@@ -589,52 +563,8 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
         isLoading={isConnectingGDrive}
       />
 
-      {/* Restore Cloud Backup Confirmation Modal */}
-      {showRestoreConfirmModal && selectedBackupForRestore && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xl animate-in fade-in duration-200">
-          <div className="w-full max-w-md bg-[#0f0f0f] border border-purple-500/20 rounded-3xl p-6 shadow-2xl relative space-y-5 text-zinc-100">
-            <div className="flex items-center justify-between pb-3 border-b border-white/5">
-              <div className="flex items-center gap-3 text-purple-400 font-medium">
-                <AlertTriangle size={20} />
-                <span>Xác nhận khôi phục từ Cloud</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowRestoreConfirmModal(false)}
-                disabled={isRestoringGDrive}
-                className="text-zinc-500 hover:text-white p-1.5 rounded-lg hover:bg-white/5 disabled:opacity-30"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <p className="text-sm text-zinc-300 leading-relaxed">
-              Bạn có chắc chắn muốn khôi phục bản sao lưu <strong className="font-mono text-xs text-purple-300">{selectedBackupForRestore.name}</strong>?
-            </p>
-            <p className="text-xs text-amber-400/90 bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl leading-relaxed">
-              Dữ liệu hiện tại trong máy sẽ được thay thế bằng bản sao lưu này. Vault sẽ tự động khóa để bảo mật; bạn sẽ cần đăng nhập lại bằng mật khẩu chủ của bản sao lưu đó.
-            </p>
-
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowRestoreConfirmModal(false)}
-                disabled={isRestoringGDrive}
-                className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-zinc-300 font-medium rounded-xl transition-colors text-sm"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={confirmRestoreCloudBackup}
-                disabled={isRestoringGDrive}
-                className="flex-1 py-3 bg-purple-600 hover:bg-purple-500 text-white font-medium rounded-xl transition-colors text-sm flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isRestoringGDrive ? 'Đang khôi phục...' : 'Khôi phục ngay'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {selectedBackupForRestore && (
+        <RestoreBackup cloud={selectedBackupForRestore} onClose={() => setSelectedBackupForRestore(null)} onRestored={onLock} />
       )}
     </div>
   );

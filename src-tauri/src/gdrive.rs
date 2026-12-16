@@ -123,15 +123,38 @@ pub fn parse_drive_files_list(json_str: &str) -> Result<Vec<CloudBackupItem>> {
 /// Tại sao: Đảm bảo dữ liệu tải về từ Google Drive là JSON hợp lệ chứa các trường mã hóa hex
 /// của db và salt, ngăn chặn ghi đè làm hỏng database cục bộ nếu file tải về bị lỗi mạng.
 pub fn validate_cloud_backup_payload(payload: &str) -> Result<()> {
+    decode_backup(payload).map(|_| ())
+}
+
+pub(crate) fn decode_backup(payload: &str) -> Result<(Vec<u8>, Vec<u8>)> {
     let envelope: BackupPayloadEnvelope = serde_json::from_str(payload)
         .map_err(|_| AppError::DatabaseError("File sao lưu không hợp lệ: cấu trúc JSON sai".into()))?;
 
-    hex::decode(&envelope.db)
+    if envelope.db.is_empty() || envelope.salt.is_empty() {
+        return Err(AppError::DatabaseError("Dữ liệu Vault hoặc salt trống".into()));
+    }
+    let db = hex::decode(&envelope.db)
         .map_err(|_| AppError::DatabaseError("File sao lưu không hợp lệ: dữ liệu DB bị lỗi hex".into()))?;
-    hex::decode(&envelope.salt)
+    let salt = hex::decode(&envelope.salt)
         .map_err(|_| AppError::DatabaseError("File sao lưu không hợp lệ: dữ liệu Salt bị lỗi hex".into()))?;
 
+    Ok((db, salt))
+}
+
+pub(crate) fn validate_file_id(id: &str) -> Result<()> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+        return Err(AppError::NetworkError("Mã tệp Google Drive không hợp lệ".into()));
+    }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn drive_ids_are_single_ascii_components() {
+    assert!(validate_file_id("aB-09_X").is_ok());
+    for id in ["", "a/b", "a?b", "ä", "a b", "a#b"] {
+        assert!(validate_file_id(id).is_err());
+    }
 }
 
 /// Đường dẫn file lưu trữ refresh token trong thư mục app data.
@@ -271,6 +294,7 @@ pub async fn list_appdata_backups(access_token: &str) -> Result<Vec<CloudBackupI
 
 /// Tải nội dung bản sao lưu từ Google Drive theo file ID.
 pub async fn download_file(access_token: &str, file_id: &str) -> Result<String> {
+    validate_file_id(file_id)?;
     let client = reqwest::Client::new();
 
     let url = format!("https://www.googleapis.com/drive/v3/files/{}?alt=media", file_id);

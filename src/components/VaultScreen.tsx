@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import RestoreBackup from './RestoreBackup';
 import { invoke } from '@tauri-apps/api/core';
 import { Lock, Unlock, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
@@ -17,39 +18,16 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
   const [isChecking, setIsChecking] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [canImport, setCanImport] = useState(false);
 
   useEffect(() => {
     setNotice(initialNotice ?? '');
   }, [initialNotice]);
 
-  const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsLoading(true);
-    setError('');
-    setNotice('');
-    try {
-      const text = await file.text();
-      await invoke('import_backup', { backupJson: text });
-      setIsCreating(false);
-      setPassword('');
-      setConfirmPassword('');
-      setNotice('Đã khôi phục thành công! Vui lòng đăng nhập bằng mật khẩu cũ của bản sao lưu.');
-    } catch (err: any) {
-      setError(err.toString());
-    } finally {
-      setIsLoading(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }
-  };
-
   useEffect(() => {
     invoke<boolean>('check_vault_exists')
       .then((exists) => {
+        setCanImport(!exists);
         setIsCreating(!exists);
         setIsChecking(false);
       })
@@ -204,28 +182,18 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
             {isCreating ? 'Đã có Vault? Mở khóa ngay' : 'Chưa có Vault? Tạo mới'}
           </button>
           
-          <div className="mt-4 flex items-center justify-center gap-3 opacity-60">
-            <div className="w-8 h-px bg-white/10"></div>
-            <span className="text-[10px] text-zinc-400 uppercase tracking-[0.15em]">hoặc</span>
-            <div className="w-8 h-px bg-white/10"></div>
-          </div>
-
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="text-[10px] text-zinc-500 hover:text-white transition-colors uppercase tracking-[0.15em] font-medium flex items-center justify-center gap-1.5 mx-auto"
-            >
-              Khôi phục từ bản sao lưu
-            </button>
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              accept=".vaultbak" 
-              onChange={handleImportBackup} 
-              className="hidden" 
-            />
-          </div>
+          {canImport && isCreating && !isLoading && (
+            <div className="mt-4">
+              <RestoreBackup initial onRestored={message => {
+                setCanImport(false);
+                setIsCreating(false);
+                setPassword('');
+                setConfirmPassword('');
+                setError('');
+                setNotice(message);
+              }} />
+            </div>
+          )}
         </div>
 
       </div>
