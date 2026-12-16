@@ -479,7 +479,7 @@ pub fn gdrive_get_status(app: AppHandle, state: State<'_, AppState>) -> Result<G
         Some(auth) => Ok(GDriveStatusResponse {
             is_connected: true,
             connected_at: Some(auth.connected_at),
-            client_id: Some(auth.client_id),
+            client_id: Some(auth.client_id.clone()),
         }),
         None => Ok(GDriveStatusResponse {
             is_connected: false,
