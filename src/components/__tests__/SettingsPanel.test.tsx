@@ -4,27 +4,36 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SettingsPanel from '../SettingsPanel';
 
 const mockInvoke = vi.fn();
-const mockSave = vi.fn();
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: any[]) => mockInvoke(...args),
 }));
 
-vi.mock('@tauri-apps/plugin-dialog', () => ({
-  save: (...args: any[]) => mockSave(...args),
-}));
-
 describe('SettingsPanel Component', () => {
   const mockOnBack = vi.fn();
   const mockOnHome = vi.fn();
+  const mockOnLock = vi.fn();
+  const mockOnVaultCleared = vi.fn().mockResolvedValue(undefined);
   const mockShowToast = vi.fn();
+
+  const renderSettingsPanel = () =>
+    render(
+      <SettingsPanel
+        onBack={mockOnBack}
+        onHome={mockOnHome}
+        onLock={mockOnLock}
+        onVaultCleared={mockOnVaultCleared}
+        showToast={mockShowToast}
+      />
+    );
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockOnVaultCleared.mockResolvedValue(undefined);
   });
 
   it('renders settings panel elements properly', () => {
-    render(<SettingsPanel onBack={mockOnBack} onHome={mockOnHome} showToast={mockShowToast} />);
+    renderSettingsPanel();
     expect(screen.getByText('Cài đặt')).toBeInTheDocument();
     expect(screen.getByText('Đổi mật khẩu chủ')).toBeInTheDocument();
     expect(screen.getByText('Sao lưu & Khôi phục')).toBeInTheDocument();
@@ -32,9 +41,7 @@ describe('SettingsPanel Component', () => {
   });
 
   it('validates new password length under 8 characters', async () => {
-    const { container } = render(
-      <SettingsPanel onBack={mockOnBack} onHome={mockOnHome} showToast={mockShowToast} />
-    );
+    const { container } = renderSettingsPanel();
     const passwordInputs = container.querySelectorAll<HTMLInputElement>('input[type="password"]');
     
     await userEvent.type(passwordInputs[0], 'oldpass123');
@@ -48,19 +55,15 @@ describe('SettingsPanel Component', () => {
   });
 
   it('handles export backup successfully with user selected path', async () => {
-    mockSave.mockResolvedValue('C:\\backups\\my_vault.vaultbak');
-    mockInvoke.mockResolvedValue(undefined);
+    mockInvoke.mockImplementation(async cmd => cmd === 'export_backup' ? 'C:\\backups\\my_vault.vaultbak' : undefined);
 
-    render(<SettingsPanel onBack={mockOnBack} onHome={mockOnHome} showToast={mockShowToast} />);
+    renderSettingsPanel();
     
     const exportBtn = screen.getByRole('button', { name: /chọn nơi lưu & tạo bản sao lưu/i });
     await userEvent.click(exportBtn);
 
     await waitFor(() => {
-      expect(mockSave).toHaveBeenCalledTimes(1);
-      expect(mockInvoke).toHaveBeenCalledWith('export_backup', {
-        targetPath: 'C:\\backups\\my_vault.vaultbak',
-      });
+      expect(mockInvoke).toHaveBeenCalledWith('export_backup');
       expect(mockShowToast).toHaveBeenCalledWith(
         expect.stringContaining('C:\\backups\\my_vault.vaultbak')
       );
@@ -68,23 +71,39 @@ describe('SettingsPanel Component', () => {
   });
 
   it('aborts export if user cancels the save dialog', async () => {
-    mockSave.mockResolvedValue(null);
+    mockInvoke.mockResolvedValue(null);
 
-    render(<SettingsPanel onBack={mockOnBack} onHome={mockOnHome} showToast={mockShowToast} />);
+    renderSettingsPanel();
     
     const exportBtn = screen.getByRole('button', { name: /chọn nơi lưu & tạo bản sao lưu/i });
     await userEvent.click(exportBtn);
 
     await waitFor(() => {
-      expect(mockSave).toHaveBeenCalledTimes(1);
-      expect(mockInvoke).not.toHaveBeenCalledWith('export_backup', expect.anything());
+      expect(mockInvoke).toHaveBeenCalledWith('export_backup');
+      expect(mockShowToast).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps the current vault open and clears the password after a rejected local restore', async () => {
+    mockInvoke.mockImplementation(async cmd => {
+      if (cmd === 'import_backup') throw 'Sai mật khẩu';
+      return { is_connected: false };
+    });
+    renderSettingsPanel();
+    const file = new File(['{}'], 'backup.vaultbak');
+    await userEvent.upload(screen.getByLabelText('Chọn tệp sao lưu'), file);
+    const password = screen.getByLabelText('Mật khẩu chủ của bản sao lưu');
+    await userEvent.type(password, 'wrong-pass');
+    await userEvent.click(screen.getByRole('button', { name: 'Khôi phục ngay' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sai mật khẩu');
+    expect(password).toHaveValue('');
+    expect(mockOnLock).not.toHaveBeenCalled();
   });
 
   it('shows in-app confirmation modal and deletes all entries only when CONFIRM is typed', async () => {
     mockInvoke.mockResolvedValue(undefined);
 
-    render(<SettingsPanel onBack={mockOnBack} onHome={mockOnHome} showToast={mockShowToast} />);
+    renderSettingsPanel();
 
     const openDeleteBtn = screen.getByRole('button', { name: /xóa toàn bộ mật khẩu/i });
     await userEvent.click(openDeleteBtn);
@@ -106,6 +125,7 @@ describe('SettingsPanel Component', () => {
 
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith('delete_all_entries');
+      expect(mockOnVaultCleared).toHaveBeenCalledTimes(1);
       expect(mockShowToast).toHaveBeenCalledWith('Đã xóa toàn bộ mật khẩu!');
     });
   });
@@ -118,7 +138,7 @@ describe('SettingsPanel Component', () => {
       return Promise.resolve();
     });
 
-    render(<SettingsPanel onBack={mockOnBack} onHome={mockOnHome} showToast={mockShowToast} />);
+    renderSettingsPanel();
 
     expect(await screen.findByText('Sao lưu Đám mây (Google Drive)')).toBeInTheDocument();
     expect(screen.getByText('Chưa kết nối')).toBeInTheDocument();
@@ -151,7 +171,7 @@ describe('SettingsPanel Component', () => {
       return Promise.resolve();
     });
 
-    render(<SettingsPanel onBack={mockOnBack} onHome={mockOnHome} showToast={mockShowToast} />);
+    renderSettingsPanel();
 
     expect(await screen.findByText('Đã kết nối')).toBeInTheDocument();
     expect(await screen.findByText('vault_backup_20261110_120000.vaultbak')).toBeInTheDocument();
@@ -163,5 +183,85 @@ describe('SettingsPanel Component', () => {
       expect(mockInvoke).toHaveBeenCalledWith('gdrive_upload_backup');
       expect(mockShowToast).toHaveBeenCalledWith('Đã sao lưu lên Google Drive thành công!');
     });
+  });
+
+  it('locks vault via onLock after restoring a Google Drive backup instead of calling onHome', async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === 'gdrive_get_status') {
+        return Promise.resolve({ is_connected: true, connected_at: 1700000000 });
+      }
+      if (cmd === 'gdrive_list_backups') {
+        return Promise.resolve([
+          {
+            id: 'cloud_file_1',
+            name: 'vault_backup_20261110_120000.vaultbak',
+            size: 45056,
+            created_time: '2026-11-10T12:00:00.000Z',
+          },
+        ]);
+      }
+      if (cmd === 'gdrive_restore_backup') {
+        return Promise.resolve();
+      }
+      return Promise.resolve();
+    });
+
+    renderSettingsPanel();
+
+    expect(await screen.findByText('vault_backup_20261110_120000.vaultbak')).toBeInTheDocument();
+
+    const restoreBtn = screen.getByRole('button', { name: 'Khôi phục' });
+    await userEvent.click(restoreBtn);
+
+    const confirmBtn = screen.getByRole('button', { name: 'Khôi phục ngay' });
+    expect(confirmBtn).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Mật khẩu chủ của bản sao lưu'), 'backup-pass');
+    await userEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('gdrive_restore_backup', { fileId: 'cloud_file_1', password: 'backup-pass' });
+      expect(mockOnLock).toHaveBeenCalledWith(
+        'Khôi phục từ Google Drive thành công! Vui lòng mở khóa bằng mật khẩu chủ của bản sao lưu.'
+      );
+      expect(mockOnHome).not.toHaveBeenCalled();
+    });
+  });
+
+  it('suppresses false OAuth error toast when user cancels active Google Drive login', async () => {
+    let rejectAuth: (err: Error) => void = () => {};
+
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === 'gdrive_get_status') {
+        return Promise.resolve({ is_connected: false });
+      }
+      if (cmd === 'gdrive_start_auth') {
+        return new Promise((_resolve, reject) => {
+          rejectAuth = reject;
+        });
+      }
+      return Promise.resolve();
+    });
+
+    renderSettingsPanel();
+
+    const connectBtn = await screen.findByRole('button', { name: /kết nối google drive/i });
+    await userEvent.click(connectBtn);
+
+    const confirmOpenBtn = screen.getByRole('button', { name: /đã hiểu, mở trình duyệt đăng nhập/i });
+    await userEvent.click(confirmOpenBtn);
+
+    const cancelAuthBtn = await screen.findByRole('button', { name: 'Hủy đăng nhập' });
+    await userEvent.click(cancelAuthBtn);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('gdrive_cancel_auth');
+    });
+
+    rejectAuth(new Error('Người dùng đã hủy đăng nhập'));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Hủy đăng nhập')).not.toBeInTheDocument();
+    });
+    expect(mockShowToast).not.toHaveBeenCalledWith(expect.stringContaining('Lỗi kết nối Google Drive'));
   });
 });

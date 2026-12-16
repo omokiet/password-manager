@@ -62,6 +62,13 @@ fn test_validate_cloud_backup_payload_valid() {
 }
 
 #[test]
+fn rejects_empty_encrypted_backup_fields() {
+    for payload in [r#"{"db":"","salt":"ab"}"#, r#"{"db":"cd","salt":""}"#, r#"{"db":"","salt":""}"#] {
+        assert!(validate_cloud_backup_payload(payload).is_err());
+    }
+}
+
+#[test]
 fn test_validate_cloud_backup_payload_invalid_json() {
     let invalid_json = "not-json-content";
     assert!(validate_cloud_backup_payload(invalid_json).is_err());

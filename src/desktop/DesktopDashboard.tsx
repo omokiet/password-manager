@@ -9,7 +9,7 @@ import QrTransferModal from '../components/QrTransferModal';
 import { invoke } from '@tauri-apps/api/core';
 
 interface Props {
-  onLock: () => void;
+  onLock: (notice?: string) => void;
 }
 
 export default function DesktopDashboard({ onLock }: Props) {
@@ -39,6 +39,7 @@ export default function DesktopDashboard({ onLock }: Props) {
     categories,
     filtered,
     loadEntries,
+    clearVaultState,
     handleLock,
     handleDelete,
     copyToClipboard,
@@ -254,7 +255,13 @@ export default function DesktopDashboard({ onLock }: Props) {
         ) : viewMode === 'health' ? (
           <HealthDashboard entries={entries} onBack={goBack} onHome={goHome} onEdit={(entry) => { setSelectedEntry(entry); setIsEditing(true); goHome(); }} />
         ) : viewMode === 'settings' ? (
-          <SettingsPanel onBack={goBack} onHome={goHome} showToast={showToast} />
+          <SettingsPanel
+            onBack={goBack}
+            onHome={goHome}
+            onLock={onLock}
+            onVaultCleared={clearVaultState}
+            showToast={showToast}
+          />
         ) : selectedEntry ? (
           <div className="max-w-3xl w-full mx-auto px-10 py-16 animate-in fade-in slide-in-from-bottom-8 duration-700 ease-[cubic-bezier(0.32,0.72,0,1)]">
             <div className="flex justify-between items-start mb-16">

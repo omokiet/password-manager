@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
 import { PasswordEntry, CustomField, CustomFieldType } from '../../types';
 
 export const emptyEntry: PasswordEntry = {
@@ -19,7 +18,7 @@ export const emptyEntry: PasswordEntry = {
 };
 
 interface UseVaultOptions {
-  onLock: () => void;
+  onLock: (notice?: string) => void;
 }
 
 export function useVault({ onLock }: UseVaultOptions) {
@@ -62,6 +61,19 @@ export function useVault({ onLock }: UseVaultOptions) {
     } catch (e) {
       console.error('Failed to load entries:', e);
     }
+  };
+
+  const clearVaultState = async () => {
+    setEntries([]);
+    setSelectedEntry(null);
+    setIsEditing(false);
+    setSelectedCategory(null);
+    setSearch('');
+    setDeleteConfirmId(null);
+    setQrModalConfig(null);
+    setShowHistoryIdx(null);
+    setShowCustomPasswords({});
+    await loadEntries();
   };
 
   useEffect(() => {
@@ -200,19 +212,8 @@ export function useVault({ onLock }: UseVaultOptions) {
 
   const handleImportFile = async (index: number) => {
     try {
-      const selected = await open({
-        multiple: false,
-        filters: [{
-          name: 'Tệp văn bản',
-          extensions: ['txt', 'md', 'csv', 'pem', 'json'],
-        }],
-      });
-      if (selected && typeof selected === 'string') {
-        const contents = await invoke<string>('read_file_content', { filePath: selected });
-        if (contents.length > 10240) {
-          showToast('File quá lớn (giới hạn 10KB)');
-          return;
-        }
+      const contents = await invoke<string | null>('read_file_content');
+      if (contents !== null) {
         handleUpdateCustomField(index, { value: contents });
         showToast('Đã import file');
       }
@@ -276,6 +277,7 @@ export function useVault({ onLock }: UseVaultOptions) {
     categories,
     filtered,
     loadEntries,
+    clearVaultState,
     handleLock,
     handleSave,
     handleDelete,

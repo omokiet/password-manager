@@ -8,6 +8,7 @@ const BACKGROUND_GRACE_PERIOD_MS = 60000;
 
 export default function App() {
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [lockNotice, setLockNotice] = useState('');
   const [isPrivacyCoverVisible, setIsPrivacyCoverVisible] = useState(false);
   const backgroundTimeRef = useRef<number | null>(null);
 
@@ -26,6 +27,7 @@ export default function App() {
           } catch (e) {
             console.error('Failed to lock on background timeout:', e);
           }
+          setLockNotice('');
           setIsUnlocked(false);
         }
         setIsPrivacyCoverVisible(false);
@@ -50,9 +52,20 @@ export default function App() {
 
       <main className="relative z-10 w-full md:max-w-5xl h-[100dvh] md:h-[calc(100dvh-3rem)] md:rounded-[2rem] bg-black/40 backdrop-blur-3xl md:border md:border-white/5 shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-1000 ease-[cubic-bezier(0.32,0.72,0,1)]">
         {isUnlocked ? (
-          <Dashboard onLock={() => setIsUnlocked(false)} />
+          <Dashboard
+            onLock={(notice?: string) => {
+              setLockNotice(notice ?? '');
+              setIsUnlocked(false);
+            }}
+          />
         ) : (
-          <VaultScreen onUnlocked={() => setIsUnlocked(true)} />
+          <VaultScreen
+            initialNotice={lockNotice}
+            onUnlocked={() => {
+              setLockNotice('');
+              setIsUnlocked(true);
+            }}
+          />
         )}
       </main>
     </div>
