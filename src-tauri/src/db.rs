@@ -42,6 +42,15 @@ pub fn create_vault<P: AsRef<Path>>(path: P, key: &[u8]) -> Result<()> {
     )
     .map_err(|e| AppError::DatabaseError(format!("Lỗi tạo bảng: {}", e)))?;
 
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )",
+        [],
+    )
+    .map_err(|e| AppError::DatabaseError(format!("Lỗi tạo bảng cấu hình: {}", e)))?;
+
     Ok(())
 }
 
@@ -99,6 +108,41 @@ fn migrate_db(conn: &Connection) -> Result<()> {
         "ALTER TABLE entries ADD COLUMN custom_fields TEXT NOT NULL DEFAULT '[]'",
         [],
     );
+    let _ = conn.execute(
+        "CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )",
+        [],
+    );
+    Ok(())
+}
+
+pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>> {
+    match conn.query_row(
+        "SELECT value FROM app_settings WHERE key = ?1",
+        params![key],
+        |row| row.get(0),
+    ) {
+        Ok(value) => Ok(Some(value)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(AppError::DatabaseError(format!("Lỗi đọc cấu hình: {}", e))),
+    }
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )
+    .map_err(|e| AppError::DatabaseError(format!("Lỗi lưu cấu hình: {}", e)))?;
+    Ok(())
+}
+
+pub fn delete_setting(conn: &Connection, key: &str) -> Result<()> {
+    conn.execute("DELETE FROM app_settings WHERE key = ?1", params![key])
+        .map_err(|e| AppError::DatabaseError(format!("Lỗi xóa cấu hình: {}", e)))?;
     Ok(())
 }
 

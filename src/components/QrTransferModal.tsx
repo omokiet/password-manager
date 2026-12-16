@@ -12,6 +12,18 @@ interface Props {
   onImportEntry?: (entry: Partial<PasswordEntry>) => Promise<void>;
 }
 
+export function generateSecurePin(): string {
+  const range = 9000;
+  const limit = Math.floor(0x1_0000_0000 / range) * range;
+  const buf = new Uint32Array(1);
+  let value: number;
+  do {
+    window.crypto.getRandomValues(buf);
+    value = buf[0];
+  } while (value >= limit);
+  return String(1000 + (value % range));
+}
+
 export default function QrTransferModal({ mode, entry, onClose, onImportEntry }: Props) {
   const [pin, setPin] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -27,7 +39,7 @@ export default function QrTransferModal({ mode, entry, onClose, onImportEntry }:
   // Export mode: Generate random PIN and encrypted QR
   useEffect(() => {
     if (mode === 'export' && entry) {
-      const generatedPin = Math.floor(1000 + Math.random() * 9000).toString();
+      const generatedPin = generateSecurePin();
       setPin(generatedPin);
 
       encryptEntryPayload(entry, generatedPin)
