@@ -204,13 +204,13 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
   };
 
   return (
-    <div className="max-w-3xl w-full mx-auto px-10 py-16 animate-in fade-in slide-in-from-bottom-8 duration-700 ease-[cubic-bezier(0.32,0.72,0,1)]">
-      <div className="mb-16 flex items-start justify-between">
+    <div className="max-w-3xl w-full mx-auto px-6 md:px-10 py-8 md:py-10 animate-in fade-in slide-in-from-bottom-4 duration-300">
+      <div className="mb-8 flex items-start justify-between">
         <div>
-          <div className="inline-block rounded-full px-3 py-1 mb-4 text-[9px] uppercase tracking-[0.25em] font-medium bg-white/5 text-zinc-400 border border-white/10">
-            Settings
+          <div className="inline-block rounded-full px-3 py-1 mb-3 text-[10px] uppercase tracking-[0.2em] font-medium bg-white/5 text-zinc-400 border border-white/10">
+            Hệ thống
           </div>
-          <h2 className="text-5xl font-medium text-white tracking-tight leading-tight">
+          <h2 className="text-3xl font-medium text-white tracking-tight leading-tight">
             Cài đặt
           </h2>
         </div>

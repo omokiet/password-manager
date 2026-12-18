@@ -40,3 +40,19 @@
   background-repeat: repeat;
   pointer-events: none;
 }
+
+@keyframes clipboard-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-clipboard-shrink {
+  transform-origin: left center;
+  animation-name: clipboard-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}

@@ -126,5 +126,30 @@ describe('HealthDashboard Component', () => {
     expect(within(reusedCard).getByText('Proto Dup 2')).toBeInTheDocument();
     expect(within(reusedCard).queryByText('Proto Single')).not.toBeInTheDocument();
   });
+
+  it('lists old entries (>90 days) and lets user edit one', async () => {
+    const currentSeconds = Math.floor(Date.now() / 1000);
+    const oldSeconds = currentSeconds - 100 * 24 * 60 * 60;
+    const onEdit = vi.fn();
+    const entries: PasswordEntry[] = [
+      {
+        id: 'old-1',
+        title: 'Legacy Bank',
+        username: 'olduser',
+        password: 'StrongPassword123!',
+        url: '',
+        notes: '',
+        category: 'Finance',
+        created_at: oldSeconds,
+        updated_at: oldSeconds,
+      },
+    ];
+
+    render(<HealthDashboard entries={entries} onBack={() => {}} onHome={() => {}} onEdit={onEdit} />);
+    expect(screen.getByText('Mật khẩu cũ hơn 90 ngày (1)')).toBeInTheDocument();
+    expect(screen.getByText('Legacy Bank')).toBeInTheDocument();
+    screen.getByRole('button', { name: 'Cập nhật' }).click();
+    expect(onEdit).toHaveBeenCalledWith(entries[0]);
+  });
 });
 

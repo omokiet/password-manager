@@ -30,8 +30,12 @@ function createVaultMock(overrides: Partial<ReturnType<typeof useVault>> = {}): 
     setIsEditing: vi.fn(),
     showGenerator: false,
     setShowGenerator: vi.fn(),
+    showCommandPalette: false,
+    setShowCommandPalette: vi.fn(),
     toast: '',
     showToast: vi.fn(),
+    clipboardExpiresAt: null,
+    clipboardDurationMs: 30000,
     showHistoryIdx: null,
     setShowHistoryIdx: vi.fn(),
     showPassword: false,
@@ -45,9 +49,12 @@ function createVaultMock(overrides: Partial<ReturnType<typeof useVault>> = {}): 
     goHome: vi.fn(),
     selectedCategory: null,
     setSelectedCategory: vi.fn(),
+    onlyFavorites: false,
+    setOnlyFavorites: vi.fn(),
     deleteConfirmId: null,
     setDeleteConfirmId: vi.fn(),
-    categories: [],
+    categoryGroups: [{ key: 'work', label: 'Work', count: 1 }],
+    categories: ['Work'],
     filtered: [],
     loadEntries: vi.fn(),
     clearVaultState: vi.fn(),
@@ -88,5 +95,67 @@ describe('EntryDetailForm', () => {
     const valueEl = screen.getByText(/code1/);
     expect(valueEl).toHaveClass('whitespace-pre-wrap');
     expect(screen.queryByRole('button', { name: 'Nhập từ tệp' })).not.toBeInTheDocument();
+  });
+
+  it('shows merge hint for case-mismatched category, strength bar, color-coded password, and safe URL handling', async () => {
+    const copyToClipboard = vi.fn();
+    const setSelectedEntry = vi.fn();
+
+    const { rerender } = render(
+      <EntryDetailForm
+        vault={createVaultMock({
+          isEditing: true,
+          setSelectedEntry,
+          selectedEntry: {
+            id: 'e1',
+            title: 'Work App',
+            username: 'u',
+            password: 'Ab1!LongStrongPassword',
+            url: 'javascript:alert(1)',
+            notes: '',
+            category: 'work',
+            created_at: 1,
+            updated_at: 1,
+            is_favorite: false,
+            password_history: [{ old_password: 'old1', changed_at: 1700000000 }],
+            custom_fields: [],
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByLabelText('Độ mạnh mật khẩu')).toBeInTheDocument();
+    expect(screen.getByText(/Sẽ gộp vào danh mục có sẵn: "Work"/)).toBeInTheDocument();
+
+    rerender(
+      <EntryDetailForm
+        vault={createVaultMock({
+          isEditing: false,
+          showPassword: true,
+          copyToClipboard,
+          selectedEntry: {
+            id: 'e1',
+            title: 'Work App',
+            username: 'u',
+            password: 'Ab1!',
+            url: 'javascript:alert(1)',
+            notes: '',
+            category: 'Work',
+            created_at: 1,
+            updated_at: 1,
+            is_favorite: false,
+            password_history: [{ old_password: 'old1', changed_at: 1700000000 }],
+            custom_fields: [],
+          },
+        })}
+      />,
+    );
+
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('1')).toHaveClass('text-sky-400');
+    expect(screen.getByText('!')).toHaveClass('text-amber-400');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sao chép mật khẩu cũ' }));
+    expect(copyToClipboard).toHaveBeenCalledWith('old1');
   });
 });

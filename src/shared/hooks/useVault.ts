@@ -1,6 +1,15 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { PasswordEntry, CustomField, CustomFieldType } from '../../types';
+import {
+  buildCategoryGroups,
+  canonicalizeCategory,
+  foldSearchText,
+  normalizeCategoryKey,
+  CategoryGroup,
+} from '../../utils/category';
+
+export const CLIPBOARD_TIMEOUT_MS = 30000;
 
 export const emptyEntry: PasswordEntry = {
   id: '',
@@ -21,20 +30,60 @@ interface UseVaultOptions {
   onLock: (notice?: string) => void;
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target.isContentEditable
+  );
+}
+
+export function matchesEntrySearch(entry: PasswordEntry, query: string): boolean {
+  const foldedQuery = foldSearchText(query);
+  if (!foldedQuery) return true;
+
+  const searchableParts = [
+    entry.title,
+    entry.username,
+    entry.url,
+    entry.notes,
+    entry.category,
+  ];
+
+  if (entry.custom_fields) {
+    for (const field of entry.custom_fields) {
+      if (field.field_type === 'Password') continue;
+      searchableParts.push(field.label, field.value);
+    }
+  }
+
+  return searchableParts.some((part) => foldSearchText(part).includes(foldedQuery));
+}
+
 export function useVault({ onLock }: UseVaultOptions) {
   const [entries, setEntries] = useState<PasswordEntry[]>([]);
   const [search, setSearch] = useState('');
   const [selectedEntry, setSelectedEntry] = useState<PasswordEntry | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [showGenerator, setShowGenerator] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [toast, setToast] = useState('');
+  const [clipboardExpiresAt, setClipboardExpiresAt] = useState<number | null>(null);
   const [showHistoryIdx, setShowHistoryIdx] = useState<number | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showCustomPasswords, setShowCustomPasswords] = useState<Record<string, boolean>>({});
-  const [qrModalConfig, setQrModalConfig] = useState<{ isOpen: boolean; mode: 'export' | 'import'; entry?: PasswordEntry | null } | null>(null);
+  const [qrModalConfig, setQrModalConfig] = useState<{
+    isOpen: boolean;
+    mode: 'export' | 'import';
+    entry?: PasswordEntry | null;
+  } | null>(null);
   const [viewHistory, setViewHistory] = useState<('vault' | 'settings' | 'health' | 'guide')[]>(['vault']);
   const viewMode = viewHistory[viewHistory.length - 1];
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const clipboardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,6 +97,7 @@ export function useVault({ onLock }: UseVaultOptions) {
       clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
     }
+    setClipboardExpiresAt(null);
   };
 
   useEffect(() => () => clearTimers(), []);
@@ -57,12 +107,12 @@ export function useVault({ onLock }: UseVaultOptions) {
     if (view === 'vault') {
       setViewHistory(['vault']);
     } else {
-      setViewHistory(prev => [...prev, view]);
+      setViewHistory((prev) => [...prev, view]);
     }
   };
 
   const goBack = () => {
-    setViewHistory(prev => (prev.length > 1 ? prev.slice(0, -1) : ['vault']));
+    setViewHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : ['vault']));
   };
 
   const goHome = () => {
@@ -83,6 +133,8 @@ export function useVault({ onLock }: UseVaultOptions) {
     setSelectedEntry(null);
     setIsEditing(false);
     setSelectedCategory(null);
+    setOnlyFavorites(false);
+    setShowCommandPalette(false);
     setSearch('');
     setDeleteConfirmId(null);
     setQrModalConfig(null);
@@ -95,10 +147,19 @@ export function useVault({ onLock }: UseVaultOptions) {
     loadEntries();
   }, []);
 
+  const categoryGroups: CategoryGroup[] = useMemo(() => buildCategoryGroups(entries), [entries]);
+  const categories = useMemo(() => categoryGroups.map((g) => g.label), [categoryGroups]);
+
+  useEffect(() => {
+    if (selectedCategory && !categoryGroups.some((g) => g.key === selectedCategory)) {
+      setSelectedCategory(null);
+    }
+  }, [selectedCategory, categoryGroups]);
+
   // Auto-lock sau 5 phút không tương tác chuột/bàn phím
   useEffect(() => {
     let timeoutId: ReturnType<typeof setTimeout>;
-    
+
     const resetTimer = () => {
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
@@ -108,11 +169,11 @@ export function useVault({ onLock }: UseVaultOptions) {
 
     resetTimer();
     const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'];
-    events.forEach(e => document.addEventListener(e, resetTimer));
+    events.forEach((e) => document.addEventListener(e, resetTimer));
 
     return () => {
       clearTimeout(timeoutId);
-      events.forEach(e => document.removeEventListener(e, resetTimer));
+      events.forEach((e) => document.removeEventListener(e, resetTimer));
     };
   }, []);
 
@@ -130,12 +191,17 @@ export function useVault({ onLock }: UseVaultOptions) {
     e.preventDefault();
     if (!selectedEntry) return;
 
+    const normalizedEntry: PasswordEntry = {
+      ...selectedEntry,
+      category: canonicalizeCategory(selectedEntry.category, categoryGroups),
+    };
+
     try {
-      if (selectedEntry.id) {
-        const updated = await invoke<PasswordEntry>('update_entry', { entry: selectedEntry });
+      if (normalizedEntry.id) {
+        const updated = await invoke<PasswordEntry>('update_entry', { entry: normalizedEntry });
         setSelectedEntry(updated);
       } else {
-        const saved = await invoke<PasswordEntry>('add_entry', { entry: selectedEntry });
+        const saved = await invoke<PasswordEntry>('add_entry', { entry: normalizedEntry });
         setSelectedEntry(saved);
       }
       setIsEditing(false);
@@ -146,21 +212,6 @@ export function useVault({ onLock }: UseVaultOptions) {
       showToast('Lỗi khi lưu');
     }
   };
-
-  // Keyboard shortcut Ctrl+C / Cmd+C sao chép password nhanh
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
-        if (window.getSelection()?.toString()) return;
-        if (selectedEntry && !isEditing && viewMode === 'vault') {
-          e.preventDefault();
-          copyToClipboard(selectedEntry.password);
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedEntry, isEditing, viewMode]);
 
   const handleDelete = async (id: string) => {
     try {
@@ -175,26 +226,6 @@ export function useVault({ onLock }: UseVaultOptions) {
     }
   };
 
-  const copyToClipboard = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast('Đã copy vào clipboard');
-      if (clipboardTimerRef.current) clearTimeout(clipboardTimerRef.current);
-      clipboardTimerRef.current = setTimeout(() => {
-        clipboardTimerRef.current = null;
-        navigator.clipboard.readText().then(current => {
-          if (current === text) {
-            navigator.clipboard.writeText('');
-          }
-        }).catch(() => {
-          showToast('Cảnh báo: OS chặn xóa clipboard');
-        });
-      }, 30000);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   const showToast = (msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -202,6 +233,31 @@ export function useVault({ onLock }: UseVaultOptions) {
       toastTimerRef.current = null;
       setToast('');
     }, 3000);
+  };
+
+  const copyToClipboard = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Đã copy vào clipboard');
+      setClipboardExpiresAt(Date.now() + CLIPBOARD_TIMEOUT_MS);
+      if (clipboardTimerRef.current) clearTimeout(clipboardTimerRef.current);
+      clipboardTimerRef.current = setTimeout(() => {
+        clipboardTimerRef.current = null;
+        setClipboardExpiresAt(null);
+        navigator.clipboard
+          .readText()
+          .then((current) => {
+            if (current === text) {
+              navigator.clipboard.writeText('');
+            }
+          })
+          .catch(() => {
+            showToast('Cảnh báo: OS chặn xóa clipboard');
+          });
+      }, CLIPBOARD_TIMEOUT_MS);
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const handleAddCustomField = (type: CustomFieldType) => {
@@ -253,6 +309,7 @@ export function useVault({ onLock }: UseVaultOptions) {
       entry: {
         ...emptyEntry,
         ...imported,
+        category: canonicalizeCategory(imported.category ?? 'General', categoryGroups),
         id: '',
         is_favorite: false,
         password_history: [],
@@ -265,28 +322,111 @@ export function useVault({ onLock }: UseVaultOptions) {
   };
 
   const toggleCustomPassword = (id: string) => {
-    setShowCustomPasswords(prev => ({ ...prev, [id]: !prev[id] }));
+    setShowCustomPasswords((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const handleAddNew = () => {
-    setSelectedEntry({ ...emptyEntry, category: selectedCategory || 'General' });
+    const activeGroup = selectedCategory
+      ? categoryGroups.find((g) => g.key === selectedCategory)
+      : undefined;
+    goHome();
+    setSelectedEntry({ ...emptyEntry, category: activeGroup?.label || 'General' });
     setIsEditing(true);
   };
 
-  const categories = Array.from(new Set(entries.map(e => e.category).filter(Boolean)));
-  const filtered = entries
-    .filter(e => {
-      const matchSearch =
-        e.title.toLowerCase().includes(search.toLowerCase()) ||
-        (e.custom_fields && e.custom_fields.some(f => f.value.toLowerCase().includes(search.toLowerCase())));
-      const matchCategory = selectedCategory ? e.category === selectedCategory : true;
-      return matchSearch && matchCategory;
-    })
-    .sort((a, b) => {
-      if (a.is_favorite && !b.is_favorite) return -1;
-      if (!a.is_favorite && b.is_favorite) return 1;
-      return b.created_at - a.created_at;
-    });
+  const filtered = useMemo(
+    () =>
+      entries
+        .filter((e) => {
+          const matchSearch = matchesEntrySearch(e, search);
+          const matchCategory = selectedCategory
+            ? normalizeCategoryKey(e.category) === selectedCategory
+            : true;
+          const matchFavorite = onlyFavorites ? e.is_favorite : true;
+          return matchSearch && matchCategory && matchFavorite;
+        })
+        .sort((a, b) => {
+          if (a.is_favorite && !b.is_favorite) return -1;
+          if (!a.is_favorite && b.is_favorite) return 1;
+          return b.created_at - a.created_at;
+        }),
+    [entries, search, selectedCategory, onlyFavorites],
+  );
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      const modalBlocking = Boolean(showGenerator || qrModalConfig?.isOpen || deleteConfirmId);
+
+      if (mod && !e.shiftKey && key === 'k') {
+        if (modalBlocking) return;
+        e.preventDefault();
+        setShowCommandPalette((prev) => !prev);
+        return;
+      }
+
+      if (showCommandPalette || modalBlocking || isEditableTarget(e.target)) return;
+
+      if (mod && !e.shiftKey && key === 'n') {
+        e.preventDefault();
+        handleAddNew();
+        return;
+      }
+
+      if (mod && !e.shiftKey && key === 'l') {
+        e.preventDefault();
+        handleLock();
+        return;
+      }
+
+      if (mod && e.shiftKey && key === 'c') {
+        if (selectedEntry && !isEditing && viewMode === 'vault' && selectedEntry.username) {
+          e.preventDefault();
+          copyToClipboard(selectedEntry.username);
+        }
+        return;
+      }
+
+      if (mod && !e.shiftKey && key === 'c') {
+        if (window.getSelection()?.toString()) return;
+        if (selectedEntry && !isEditing && viewMode === 'vault') {
+          e.preventDefault();
+          copyToClipboard(selectedEntry.password);
+        }
+        return;
+      }
+
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !isEditing && viewMode === 'vault' && filtered.length > 0) {
+        e.preventDefault();
+        const currentIdx = selectedEntry ? filtered.findIndex((item) => item.id === selectedEntry.id) : -1;
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx =
+          currentIdx === -1
+            ? delta > 0
+              ? 0
+              : filtered.length - 1
+            : (currentIdx + delta + filtered.length) % filtered.length;
+        setSelectedEntry(filtered[nextIdx]);
+        setShowPassword(false);
+        setShowHistoryIdx(null);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    selectedEntry,
+    isEditing,
+    viewMode,
+    filtered,
+    showGenerator,
+    qrModalConfig,
+    deleteConfirmId,
+    showCommandPalette,
+    selectedCategory,
+    categoryGroups,
+  ]);
 
   return {
     entries,
@@ -298,8 +438,12 @@ export function useVault({ onLock }: UseVaultOptions) {
     setIsEditing,
     showGenerator,
     setShowGenerator,
+    showCommandPalette,
+    setShowCommandPalette,
     toast,
     showToast,
+    clipboardExpiresAt,
+    clipboardDurationMs: CLIPBOARD_TIMEOUT_MS,
     showHistoryIdx,
     setShowHistoryIdx,
     showPassword,
@@ -313,8 +457,11 @@ export function useVault({ onLock }: UseVaultOptions) {
     goHome,
     selectedCategory,
     setSelectedCategory,
+    onlyFavorites,
+    setOnlyFavorites,
     deleteConfirmId,
     setDeleteConfirmId,
+    categoryGroups,
     categories,
     filtered,
     loadEntries,

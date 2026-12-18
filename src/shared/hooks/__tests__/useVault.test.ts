@@ -96,4 +96,112 @@ describe('useVault', () => {
       entry: expect.objectContaining({ title: 'QR Account', password: 'pw', id: '' }),
     }));
   });
+
+  it('normalizes categories case-insensitively, canonicalizes on save, and resets orphan filter', async () => {
+    let dbEntries = [
+      {
+        id: '1',
+        title: 'Repo',
+        username: 'dev',
+        password: 'SecretValue123!',
+        url: 'https://git.local',
+        notes: 'ghi chú nội bộ',
+        category: 'Work',
+        created_at: 100,
+        updated_at: 100,
+        is_favorite: false,
+        password_history: [],
+        custom_fields: [{ id: 'cf-secret', label: 'PIN', value: 'HiddenPin999', field_type: 'Password' }],
+      },
+      {
+        id: '2',
+        title: 'Mail',
+        username: 'me@mail.com',
+        password: 'AnotherSecret456!',
+        url: '',
+        notes: '',
+        category: ' work ',
+        created_at: 101,
+        updated_at: 101,
+        is_favorite: false,
+        password_history: [],
+        custom_fields: [],
+      },
+    ];
+
+    vi.mocked(invoke).mockImplementation(async (cmd, args: any) => {
+      if (cmd === 'get_all_entries') return [...dbEntries];
+      if (cmd === 'add_entry') {
+        const added = { ...args.entry, id: '3', created_at: 102, updated_at: 102 };
+        dbEntries = [...dbEntries, added];
+        return added;
+      }
+      if (cmd === 'delete_entry') {
+        dbEntries = dbEntries.filter((e) => e.id !== args.id);
+        return undefined;
+      }
+      return undefined;
+    });
+
+    const { result } = renderHook(() => useVault({ onLock: vi.fn() }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(result.current.categoryGroups).toEqual([{ key: 'work', label: 'Work', count: 2 }]);
+
+    act(() => {
+      result.current.setSelectedCategory('work');
+    });
+    expect(result.current.filtered).toHaveLength(2);
+
+    act(() => {
+      result.current.setSelectedCategory(null);
+      result.current.setSearch('noi bo');
+    });
+    expect(result.current.filtered.map((e) => e.id)).toEqual(['1']);
+
+    act(() => {
+      result.current.setSearch('HiddenPin999');
+    });
+    expect(result.current.filtered).toHaveLength(0);
+
+    act(() => {
+      result.current.setSearch('SecretValue123');
+    });
+    expect(result.current.filtered).toHaveLength(0);
+
+    act(() => {
+      result.current.setSearch('');
+      result.current.handleAddNew();
+    });
+    act(() => {
+      result.current.setSelectedEntry({
+        ...result.current.selectedEntry!,
+        title: 'Jira',
+        password: 'pw',
+        category: 'work',
+      });
+    });
+    await act(async () => {
+      await result.current.handleSave({ preventDefault: vi.fn() } as any);
+    });
+    expect(invoke).toHaveBeenCalledWith(
+      'add_entry',
+      expect.objectContaining({ entry: expect.objectContaining({ category: 'Work' }) }),
+    );
+
+    // Selecting a category and deleting all its entries resets orphan selectedCategory
+    act(() => {
+      result.current.setSelectedCategory('work');
+    });
+    expect(result.current.selectedCategory).toBe('work');
+
+    await act(async () => {
+      await result.current.handleDelete('1');
+      await result.current.handleDelete('2');
+      await result.current.handleDelete('3');
+    });
+    expect(result.current.selectedCategory).toBeNull();
+  });
 });

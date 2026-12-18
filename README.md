@@ -20,10 +20,11 @@ Mật khẩu chủ không bao giờ lưu trên đĩa. Toàn bộ cơ sở dữ l
 
 ## Tính năng
 
-- **Quản lý mật khẩu**: Thêm, sửa, xóa, tìm kiếm tức thời, phân loại danh mục và đánh dấu yêu thích.
-- **Trường dữ liệu tùy biến**: Thêm trường văn bản, mật khẩu phụ, hoặc import file nhỏ (tối đa 10KB).
-- **Lịch sử mật khẩu**: Lưu trữ 5 mật khẩu cũ gần nhất cho mỗi mục.
-- **Kiểm tra độ mạnh (Health Dashboard)**: Phân tích mật khẩu yếu, dùng lặp lại, hoặc quá 90 ngày chưa đổi.
+- **Quản lý mật khẩu**: Thêm, sửa, xóa, tìm kiếm toàn văn không dấu (tên, tài khoản, URL, ghi chú, danh mục), gom danh mục không phân biệt hoa/thường và đánh dấu yêu thích.
+- **Điều hướng nhanh**: Command Palette (`Ctrl+K`), phím tắt thao tác (`Ctrl+N`, `Ctrl+C`, `Ctrl+Shift+C`, `Ctrl+L`, `↑`/`↓`), thanh đếm ngược xóa clipboard 30 giây và tô màu ký tự mật khẩu.
+- **Trường dữ liệu tùy biến**: Thêm trường văn bản, mật khẩu phụ, nhiều dòng hoặc import file nhỏ (tối đa 10KB).
+- **Lịch sử mật khẩu**: Lưu trữ 5 mật khẩu cũ gần nhất cho mỗi mục kèm nút sao chép nhanh.
+- **Kiểm tra độ mạnh (Health Dashboard)**: Phân tích mật khẩu yếu, dùng lặp lại theo nhóm, hoặc quá 90 ngày chưa đổi kèm bộ lọc theo nhóm.
 - **Trao đổi & Sao lưu Dữ liệu**:
   - Export/Import file sao lưu mã hóa `.vaultbak` cục bộ.
   - Quét mã QR mã hóa trực tiếp giữa Desktop và Mobile (xác thực bằng PIN 4 chữ số, giải mã AES-256-GCM trên RAM).
