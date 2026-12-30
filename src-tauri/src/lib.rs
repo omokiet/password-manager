@@ -16,6 +16,7 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(commands::AppState::default())
         .plugin(tauri_plugin_opener::init());
 
@@ -45,6 +46,7 @@ pub fn run() {
             commands::export_backup,
             commands::import_backup,
             commands::read_file_content,
+            commands::copy_to_clipboard,
             commands::gdrive_start_auth,
             commands::gdrive_cancel_auth,
             commands::gdrive_get_status,
@@ -53,6 +55,13 @@ pub fn run() {
             commands::gdrive_list_backups,
             commands::gdrive_restore_backup,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if commands::clear_clipboard_before_exit(app) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

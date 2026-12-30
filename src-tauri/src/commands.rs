@@ -6,9 +6,10 @@ use crate::vault_files::{open_recovering, replace_synced, restore, snapshot, wri
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
-use tauri::{AppHandle, Manager, State};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 use zeroize::Zeroizing;
 
@@ -27,9 +28,33 @@ use crate::oauth::{
 
 const VAULT_FILENAME: &str = "vault.db";
 
+#[derive(Default)]
+pub struct ClipboardSlot {
+    pub generation: u64,
+    pub pending: Option<(Instant, Zeroizing<String>)>,
+}
+
+impl ClipboardSlot {
+    pub fn record(&mut self, clear_at: Instant, text: Zeroizing<String>) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = Some((clear_at, text));
+        self.generation
+    }
+
+    pub fn take_if_due(&mut self, generation: u64, now: Instant) -> Option<Zeroizing<String>> {
+        let (clear_at, _) = self.pending.as_ref()?;
+        if self.generation != generation || now < *clear_at {
+            return None;
+        }
+        self.pending.take().map(|(_, text)| text)
+    }
+}
+
 pub struct AppState {
     pub db_conn: Mutex<Option<rusqlite::Connection>>,
     pub auth_canceller: Mutex<Option<Arc<AtomicBool>>>,
+    pub copied_text: Mutex<ClipboardSlot>,
+    exit_cleanup_started: AtomicBool,
 }
 
 impl Default for AppState {
@@ -37,6 +62,8 @@ impl Default for AppState {
         Self {
             db_conn: Mutex::new(None),
             auth_canceller: Mutex::new(None),
+            copied_text: Mutex::new(ClipboardSlot::default()),
+            exit_cleanup_started: AtomicBool::new(false),
         }
     }
 }
@@ -327,6 +354,95 @@ pub async fn import_backup(
         confirm_replace(&app)?;
     }
     restore(&state, &resolve_vault_path(&app)?, &backup_json, &password, initial)
+}
+
+// ==========================================
+// Clipboard
+// ==========================================
+
+/// Copy vào clipboard rồi tự xóa sau `clear_after_ms`.
+/// Tại sao ở Rust: WebView từ chối Clipboard API khi cửa sổ mất focus, đúng lúc người dùng dán sang app khác.
+// shortcut: mật khẩu vẫn vào lịch sử Win+V, đổi sang write_secret khi nâng Tauri lên 2.12 (plugin 2.5).
+#[tauri::command]
+pub async fn copy_to_clipboard(
+    text: String,
+    clear_after_ms: u64,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    let text = Zeroizing::new(text);
+    let clear_after = Duration::from_millis(clear_after_ms);
+    let clear_at = Instant::now()
+        .checked_add(clear_after)
+        .ok_or_else(|| AppError::ClipboardError("Thời gian xóa không hợp lệ".into()))?;
+    // Giữ lock suốt lúc ghi clipboard + cập nhật generation để hai lần copy sát nhau không đảo thứ tự.
+    let mut slot = state
+        .copied_text
+        .lock()
+        .map_err(|_| AppError::ClipboardError("Lỗi đồng bộ trạng thái".into()))?;
+    app.clipboard()
+        .write_text(text.as_str())
+        .map_err(|e| AppError::ClipboardError(e.to_string()))?;
+    let generation = slot.record(clear_at, text);
+    drop(slot);
+
+    std::thread::spawn(move || {
+        std::thread::sleep(clear_after);
+        if let Ok(mut slot) = app.state::<AppState>().copied_text.lock() {
+            if let Some(copied) = slot.take_if_due(generation, Instant::now()) {
+                clear_if_unchanged(&app, &copied);
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Chỉ xóa khi clipboard vẫn là nội dung app đã copy, tránh xóa nhầm thứ người dùng copy sau đó.
+fn clear_if_unchanged(app: &AppHandle, copied: &str) {
+    let cleared = app
+        .clipboard()
+        .read_text()
+        .map(Zeroizing::new)
+        .and_then(|current| {
+            if current.as_str() == copied {
+                app.clipboard().clear()
+            } else {
+                Ok(())
+            }
+        });
+    if let Err(err) = cleared {
+        let _ = app.emit("clipboard-clear-failed", err.to_string());
+    }
+}
+
+/// Đóng app là timer mất theo, nên phải xóa clipboard trước. Trả về `true` nếu cần hoãn thoát.
+/// Tại sao có timeout 2s + cờ atomic: đọc clipboard có thể treo trên Linux; cờ chặn ExitRequested lặp vô hạn.
+pub fn clear_clipboard_before_exit(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let has_pending = match state.copied_text.try_lock() {
+        Ok(slot) => slot.pending.is_some(),
+        Err(_) => true,
+    };
+    if !has_pending || state.exit_cleanup_started.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let (tx, rx) = mpsc::channel();
+    let app_for_clear = app.clone();
+    std::thread::spawn(move || {
+        if let Ok(mut slot) = app_for_clear.state::<AppState>().copied_text.lock() {
+            if let Some((_, copied)) = slot.pending.take() {
+                slot.generation = slot.generation.wrapping_add(1);
+                clear_if_unchanged(&app_for_clear, &copied);
+            }
+        }
+        let _ = tx.send(());
+    });
+    let app_for_exit = app.clone();
+    std::thread::spawn(move || {
+        let _ = rx.recv_timeout(Duration::from_secs(2));
+        app_for_exit.exit(0);
+    });
+    true
 }
 
 // ==========================================

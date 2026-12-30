@@ -1,4 +1,5 @@
 import { useIsMobile } from '../shared/hooks/useIsMobile';
+import { useVault } from '../shared/hooks/useVault';
 import DesktopDashboard from '../desktop/DesktopDashboard';
 import MobileDashboard from '../mobile/MobileDashboard';
 
@@ -8,5 +9,8 @@ interface Props {
 
 export default function Dashboard({ onLock }: Props) {
   const isMobile = useIsMobile();
-  return isMobile ? <MobileDashboard onLock={onLock} /> : <DesktopDashboard onLock={onLock} />;
+  // State nằm ở đây để thu nhỏ cửa sổ (đổi layout) không làm mất nội dung đang sửa.
+  const vault = useVault({ onLock });
+  const Layout = isMobile ? MobileDashboard : DesktopDashboard;
+  return <Layout vault={vault} onLock={onLock} />;
 }

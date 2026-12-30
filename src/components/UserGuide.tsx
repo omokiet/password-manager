@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   ArrowLeft, Home, ChevronDown,
   Lock, Unlock, Plus, Search, Activity, Settings,
-  Star, KeyRound, Download, Trash2, ShieldCheck, Clipboard, Eye, Upload
+  Star, Download, Trash2, ShieldCheck, Clipboard, Eye, Upload
 } from 'lucide-react';
 
 interface Props {
@@ -94,7 +94,7 @@ export default function UserGuide({ onBack, onHome }: Props) {
             <ol className="list-decimal list-inside space-y-1.5 ml-1">
               <li>Nhấn nút <strong className="text-white">"Mật khẩu mới"</strong> ở cuối thanh bên trái</li>
               <li>Điền các thông tin: Tiêu đề, Tên đăng nhập, Mật khẩu, URL, Danh mục</li>
-              <li>Muốn tạo mật khẩu ngẫu nhiên mạnh? Nhấn nút <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-white/10 rounded-lg text-[11px] font-medium text-white"><KeyRound size={10} /> Auto</span> bên cạnh ô mật khẩu</li>
+              <li>Muốn tạo mật khẩu ngẫu nhiên mạnh? Nhấn <strong className="text-white">"Tạo mật khẩu mạnh"</strong> phía trên ô mật khẩu</li>
               <li>Nhấn <strong className="text-white">Lưu thay đổi</strong></li>
             </ol>
           </div>
@@ -106,10 +106,11 @@ export default function UserGuide({ onBack, onHome }: Props) {
 
           <div>
             <p className="font-medium text-white mb-2 flex items-center gap-2"><Upload size={14} /> Trường tùy chỉnh</p>
-            <p>Khi đang sửa, kéo xuống dưới cùng để thấy nút <strong className="text-white">"Thêm trường"</strong>. Có 2 loại:</p>
+            <p>Khi đang sửa, kéo xuống dưới cùng để thấy nút <strong className="text-white">"Thêm trường"</strong>. Có 3 loại:</p>
             <ul className="list-disc list-inside space-y-1 ml-1 mt-1.5">
               <li><strong className="text-white">Văn bản</strong>: Lưu ghi chú, mã PIN, khóa API... (có thể import từ file .txt, .pem, .json)</li>
               <li><strong className="text-white">Mật khẩu</strong>: Lưu mật khẩu phụ, tự động ẩn khi xem</li>
+              <li><strong className="text-white">Nhiều dòng</strong>: Lưu mã khôi phục, khóa SSH...</li>
             </ul>
           </div>
 
@@ -130,7 +131,7 @@ export default function UserGuide({ onBack, onHome }: Props) {
         <div className="space-y-4 text-sm text-zinc-300 leading-relaxed">
           <div>
             <p className="font-medium text-white mb-2">Tìm kiếm</p>
-            <p>Gõ vào ô <strong className="text-white">"Tìm kiếm..."</strong> ở thanh bên trái. Ứng dụng sẽ lọc tức thì theo tiêu đề hoặc nội dung trường tùy chỉnh.</p>
+            <p>Gõ vào ô tìm kiếm phía trên danh sách. Ứng dụng sẽ lọc tức thì theo tên, tài khoản, URL, ghi chú, danh mục và trường tùy chỉnh (trừ trường mật khẩu).</p>
           </div>
           <div>
             <p className="font-medium text-white mb-2">Phân loại theo danh mục</p>
@@ -151,7 +152,7 @@ export default function UserGuide({ onBack, onHome }: Props) {
       borderColor: 'border-rose-500/20',
       content: (
         <div className="space-y-4 text-sm text-zinc-300 leading-relaxed">
-          <p>Nhấn biểu tượng <Activity size={12} className="inline -mt-0.5" /> ở góc trên bên phải thanh bên trái để mở bảng phân tích.</p>
+          <p>Nhấn biểu tượng <Activity size={12} className="inline -mt-0.5" /> ở thanh bên trái để mở bảng phân tích.</p>
           <div>
             <p className="font-medium text-white mb-2">Ứng dụng sẽ kiểm tra:</p>
             <ul className="list-disc list-inside space-y-1.5 ml-1">
@@ -175,7 +176,7 @@ export default function UserGuide({ onBack, onHome }: Props) {
         <div className="space-y-5 text-sm text-zinc-300 leading-relaxed">
           <div>
             <p className="font-medium text-white mb-2">Đổi mật khẩu chủ</p>
-            <p>Nhấn biểu tượng <Settings size={12} className="inline -mt-0.5" /> ở góc trên → Nhập mật khẩu cũ → Nhập mật khẩu mới. Thanh đánh giá độ mạnh sẽ hiển thị bên phải ô nhập.</p>
+            <p>Nhấn biểu tượng <Settings size={12} className="inline -mt-0.5" /> ở thanh bên trái → Nhập mật khẩu cũ → Nhập mật khẩu mới. Thanh đánh giá độ mạnh sẽ hiển thị bên phải ô nhập.</p>
           </div>
           <div>
             <p className="font-medium text-white mb-2 flex items-center gap-2"><Download size={14} /> Sao lưu dữ liệu</p>
@@ -214,11 +215,11 @@ export default function UserGuide({ onBack, onHome }: Props) {
             </li>
             <li className="flex gap-3 items-start">
               <span className="text-amber-400 mt-0.5 shrink-0">✦</span>
-              <span>Khi copy mật khẩu, clipboard sẽ <strong className="text-white">tự động xóa sau 30 giây</strong> — bạn không cần lo lắng</span>
+              <span>Khi copy mật khẩu, clipboard sẽ <strong className="text-white">tự động xóa sau 30 giây</strong>, kể cả khi đã khóa Vault. Nếu Windows đang bật lịch sử clipboard (Win+V), mật khẩu vẫn còn trong lịch sử đó</span>
             </li>
             <li className="flex gap-3 items-start">
               <span className="text-amber-400 mt-0.5 shrink-0">✦</span>
-              <span>Dùng nút <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-white/10 rounded-lg text-[11px] font-medium text-white"><KeyRound size={10} /> Auto</span> để tạo mật khẩu ngẫu nhiên mạnh cho mỗi tài khoản — <strong className="text-white">không nên dùng chung</strong> 1 mật khẩu cho nhiều nơi</span>
+              <span>Dùng <strong className="text-white">"Tạo mật khẩu mạnh"</strong> để tạo mật khẩu ngẫu nhiên mạnh cho mỗi tài khoản — <strong className="text-white">không nên dùng chung</strong> 1 mật khẩu cho nhiều nơi</span>
             </li>
             <li className="flex gap-3 items-start">
               <span className="text-amber-400 mt-0.5 shrink-0">✦</span>

@@ -15,6 +15,9 @@ pub enum AppError {
     #[error("Lỗi mạng/API: {0}")]
     NetworkError(String),
 
+    #[error("Lỗi clipboard: {0}")]
+    ClipboardError(String),
+
     #[error("Vault đã khóa. {0}")]
     VaultLockedAfterError(String),
 

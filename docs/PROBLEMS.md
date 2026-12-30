@@ -12,12 +12,13 @@ Bảng theo dõi các vấn đề kỹ thuật, lỗ hổng bảo mật, lỗi l
 | **2**  | **~~Đợt 2 — Bảo mật IPC & Toàn vẹn Vault~~**                   | ~~`#13`, `#20`, `#12`~~                         | **P0 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-2-vault-integrity` (chống đọc/dump khi khóa & bật CSP, snapshot WAL nhất quán, phục hồi `salt.tmp` & kiểm tra backup). |
 | **3**  | **~~Đợt 3 — Bảo mật nâng cao & Logic Core~~**                  | ~~`#24`, `#23`, `#25`~~                         | **P1 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-3-security-core` (`StoredGoogleAuth` lưu trong `vault.db` + `Zeroize`, PIN QR CSPRNG, `Map` tránh `Object.prototype`). |
 | **4**  | **~~Đợt 4 — Độ ổn định, Test & Tinh gọn (Lean)~~**               | ~~`#26`, `#27`, `#28`, `#32`, `#30`, `#31`, `#29`~~ | **P2 / P3 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/wave-4-stability-lean` (hỗ trợ `Multiline`, bỏ nuốt lỗi `db.rs`, dọn timer `useVault`, sửa `create_vault` + `.lock()`, gỡ 6 package JS thừa, gom helper trùng lặp, bổ sung test & dọn file rác). |
+| **5**  | **~~Đợt 5 — An toàn dữ liệu trên giao diện~~** | ~~`#33`–`#41`~~ | **P1 / P2 — ĐÃ XỬ LÝ** | Đã xử lý trên nhánh `fix/vault-ui-data-safety` (clipboard chuyển sang Rust, Hủy hoàn tác đúng, báo lỗi đọc Vault, quyền mở link, tuổi mật khẩu, PIN QR 12 số). |
 
 ---
 
 ## Danh Sách Vấn Đề Đang Mở
 
-_(Không còn hạng mục mở nào trong backlog P0–P3.)_
+- [ ] **42. Mật khẩu đã copy vẫn nằm trong lịch sử clipboard của Windows (Win+V)** (`src-tauri/src/commands.rs`) — Cần `write_secret` của `tauri-plugin-clipboard-manager` 2.5, bản này yêu cầu Tauri 2.12+ (đang dùng 2.11.5).
 
 ---
 
@@ -55,3 +56,12 @@ _(Không còn hạng mục mở nào trong backlog P0–P3.)_
 - [x] **30. Dependency và capability thừa: `tauri-plugin-fs` (`fs:default`), `clsx`, `date-fns`, `tailwind-merge`** (`package.json`, `package-lock.json`) — ĐÃ XỬ LÝ: Gỡ 6 package JS không dùng (`@tauri-apps/plugin-dialog`, `@tauri-apps/plugin-fs`, `@tauri-apps/plugin-opener`, `clsx`, `date-fns`, `tailwind-merge`); giữ `tauri-plugin-fs` ở Rust do `commands.rs` đang dùng cho Android content URI.
 - [x] **31. Trùng lặp code: `getStrength`, serializer backup giữa `commands.rs`/`gdrive.rs`, và `onImportEntry` ở Desktop/Mobile** (`src/utils/passwordStrength.ts`, `src/shared/hooks/useVault.ts`, `src/desktop/DesktopDashboard.tsx`, `src/mobile/MobileDashboard.tsx`) — ĐÃ XỬ LÝ: Gom `getPasswordStrength` và `handleImportEntry` dùng chung.
 - [x] **32. Ghi `.salt` / `.salt.tmp` trước khi validate khóa và `.lock().unwrap()` gây panic nếu mutex bị poison** (`src-tauri/src/commands.rs`) — ĐÃ XỬ LÝ: `create_vault_at` ghi `vault.salt` sau khi tạo & mở DB thành công (dọn sạch DB nếu lỗi) và bỏ `.lock().unwrap()` ở `gdrive_cancel_auth`.
+- [x] **33. Mật khẩu nằm lại trong clipboard khi khóa Vault hoặc khi cửa sổ mất focus** (`src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `src/shared/hooks/useVault.ts`) — ĐÃ XỬ LÝ: WebView từ chối Clipboard API khi mất focus, nên copy và hẹn giờ xóa chuyển sang lệnh Rust `copy_to_clipboard`; đóng app thì xóa ngay, không đụng nội dung người dùng copy sau đó.
+- [x] **34. Nút "Hủy" khi sửa vẫn giữ mật khẩu chưa lưu trên màn hình** (`src/shared/components/EntryDetailForm.tsx`) — ĐÃ XỬ LÝ: Lấy lại bản đã lưu từ `entries`.
+- [x] **35. Lỗi đọc dữ liệu hiển thị như Vault trống** (`src/shared/hooks/useVault.ts`, `src/desktop/DesktopDashboard.tsx`, `src/mobile/MobileDashboard.tsx`) — ĐÃ XỬ LÝ: Thêm `loadError` và hiện lỗi thay cho "Không tìm thấy mục nào.".
+- [x] **36. "Tạo Pass" trên mobile làm mất mật khẩu vừa tạo hoặc ghi đè mục đang xem** (`src/shared/hooks/useVault.ts`, `src/mobile/MobileDashboard.tsx`) — ĐÃ XỬ LÝ: Chỉ điền vào form khi đang sửa, còn lại thì copy.
+- [x] **37. Link website không mở được do #13 gỡ quyền `opener`** (`src-tauri/capabilities/default.json`) — ĐÃ XỬ LÝ: Cấp lại `opener:allow-open-url` và `opener:allow-default-urls` (chỉ http, https, mailto, tel).
+- [x] **38. Cảnh báo mật khẩu cũ hơn 90 ngày bị làm mới khi chỉ sửa ghi chú** (`src/utils/vaultHealth.ts`, `src/components/HealthDashboard.tsx`) — ĐÃ XỬ LÝ: Tính từ lần đổi mật khẩu gần nhất trong `password_history`, hoặc `created_at`.
+- [x] **39. PIN QR 4 số có thể dò ngoại tuyến trong vài phút** (`src/components/QrTransferModal.tsx`) — ĐÃ XỬ LÝ: Tăng lên 12 số; vẫn nhận PIN 4 số từ thiết bị chạy bản cũ, nhưng thiết bị nhận chạy bản cũ không nhập được PIN 12 số.
+- [x] **40. Thu nhỏ cửa sổ dưới 768px làm mất nội dung đang sửa** (`src/components/Dashboard.tsx`, `src/desktop/DesktopDashboard.tsx`, `src/mobile/MobileDashboard.tsx`) — ĐÃ XỬ LÝ: Đưa `useVault` lên `Dashboard` để hai layout dùng chung state.
+- [x] **41. Mật khẩu đang hiện lộ sang mục khác khi bấm chọn; xóa lỗi không báo; camera vẫn bật nếu đóng modal QR trước khi cấp quyền** (`src/shared/hooks/useVault.ts`, `src/components/QrTransferModal.tsx`) — ĐÃ XỬ LÝ.
