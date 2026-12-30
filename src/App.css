@@ -9,14 +9,24 @@
 }
 
 @layer base {
+  :root {
+    color-scheme: dark;
+  }
+
   body {
-    @apply bg-[#050505] text-zinc-100 antialiased overflow-hidden selection:bg-white/20 selection:text-white;
+    @apply bg-[#080a0e] text-zinc-100 antialiased overflow-hidden selection:bg-emerald-500/25 selection:text-white;
     font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
   
   h1, h2, h3, h4, h5, h6 {
     @apply tracking-tight text-white;
   }
+}
+
+/* Edge/WebView2 tự vẽ nút hiện mật khẩu riêng, trùng với nút mắt của app. */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
 }
 
 /* Custom Minimal Scrollbar */

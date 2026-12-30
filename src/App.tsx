@@ -69,13 +69,13 @@ export default function App() {
   }, [isUnlocked]);
 
   return (
-    <div className="w-screen h-[100dvh] bg-[#050505] relative flex items-center justify-center overflow-hidden font-sans">
+    <div className="w-screen h-[100dvh] bg-[#080a0e] relative flex items-center justify-center overflow-hidden font-sans">
       <PrivacyOverlay isVisible={isPrivacyCoverVisible} />
 
       {!isUnlocked && (
         <>
-          <div className="absolute top-[-20%] left-[-10%] w-[60%] h-[60%] bg-blue-600/15 rounded-full blur-[140px] pointer-events-none mix-blend-screen" />
-          <div className="absolute bottom-[-20%] right-[-10%] w-[60%] h-[60%] bg-indigo-600/10 rounded-full blur-[140px] pointer-events-none mix-blend-screen" />
+          <div className="absolute top-[-24%] left-1/2 -translate-x-1/2 w-[72%] h-[58%] bg-emerald-500/12 rounded-full blur-[130px] pointer-events-none" />
+          <div className="absolute bottom-[-28%] right-[-10%] w-[52%] h-[52%] bg-slate-500/10 rounded-full blur-[140px] pointer-events-none" />
           <div className="absolute inset-0 bg-noise z-0" />
         </>
       )}
@@ -83,8 +83,8 @@ export default function App() {
       <main
         className={
           isUnlocked
-            ? 'relative z-10 w-full h-[100dvh] bg-[#09090b] flex flex-col overflow-hidden'
-            : 'relative z-10 w-full md:max-w-5xl h-[100dvh] md:h-[calc(100dvh-3rem)] md:rounded-[2rem] bg-black/40 backdrop-blur-3xl md:border md:border-white/5 shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-700 ease-[cubic-bezier(0.32,0.72,0,1)]'
+            ? 'relative z-10 w-full h-[100dvh] bg-[#080a0e] flex flex-col overflow-hidden'
+            : 'relative z-10 w-full md:max-w-5xl h-[100dvh] md:h-[calc(100dvh-3rem)] md:rounded-[2rem] bg-[#0c0f15]/60 backdrop-blur-3xl md:border md:border-white/[0.06] shadow-[0_24px_80px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-700 ease-[cubic-bezier(0.32,0.72,0,1)]'
         }
       >
         {isUnlocked ? (

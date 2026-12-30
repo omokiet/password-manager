@@ -6,7 +6,7 @@ describe('PrivacyOverlay Component', () => {
   it('renders overlay when isVisible is true', () => {
     render(<PrivacyOverlay isVisible={true} />);
     expect(screen.getByTestId('privacy-overlay')).toBeInTheDocument();
-    expect(screen.getByText('Vault Protected')).toBeInTheDocument();
+    expect(screen.getByText('Vault đang được bảo vệ')).toBeInTheDocument();
   });
 
   it('does not render overlay when isVisible is false', () => {

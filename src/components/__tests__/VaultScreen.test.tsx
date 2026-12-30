@@ -20,7 +20,7 @@ describe('VaultScreen', () => {
     render(<VaultScreen onUnlocked={mockOnUnlocked} />);
     
     expect(await screen.findByText('Mở khóa Vault')).toBeInTheDocument();
-    expect(screen.getByText('Hệ thống yêu cầu mật khẩu chủ để giải mã dữ liệu.')).toBeInTheDocument();
+    expect(screen.getByText('Nhập mật khẩu chủ để giải mã dữ liệu trên thiết bị này.')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Mật khẩu chủ')).toBeInTheDocument();
     expect(screen.queryByText('Khôi phục từ bản sao lưu')).not.toBeInTheDocument();
   });
@@ -61,7 +61,7 @@ describe('VaultScreen', () => {
     await userEvent.type(passwordInput, '1234567');
     await userEvent.type(confirmInput, '1234567');
     
-    const submitBtn = screen.getAllByText('Khởi tạo')[1];
+    const submitBtn = screen.getByRole('button', { name: 'Khởi tạo' });
     await userEvent.click(submitBtn);
     
     expect(screen.getByText('Mật khẩu tối thiểu 8 ký tự.')).toBeInTheDocument();
@@ -78,7 +78,7 @@ describe('VaultScreen', () => {
     await userEvent.type(passwordInput, 'longenough1');
     await userEvent.type(confirmInput, 'longenough2');
     
-    const submitBtn = screen.getAllByText('Khởi tạo')[1];
+    const submitBtn = screen.getByRole('button', { name: 'Khởi tạo' });
     await userEvent.click(submitBtn);
     
     expect(screen.getByText('Mật khẩu xác nhận không khớp.')).toBeInTheDocument();

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import RestoreBackup from './RestoreBackup';
 import { invoke } from '@tauri-apps/api/core';
-import { Lock, Unlock, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { Unlock, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 interface Props {
   onUnlocked: () => void;
@@ -72,26 +72,25 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
       <div className="w-full max-w-[420px] z-10 flex flex-col justify-center">
         
         {/* Header */}
-        <div className="flex flex-col items-center text-center mb-6 animate-in fade-in slide-in-from-bottom-8 duration-1000 ease-[cubic-bezier(0.32,0.72,0,1)]">
-          <div className="inline-flex items-center justify-center p-3 rounded-[1.25rem] bg-white/5 border border-white/10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] mb-4">
-            <Lock size={24} className="text-white" strokeWidth={1.25} />
-          </div>
-          <div className="inline-block rounded-full px-3 py-1 mb-4 text-[9px] uppercase tracking-[0.25em] font-medium bg-white/5 text-zinc-400 border border-white/10">
-            {isCreating ? 'Khởi tạo' : 'Xác thực'}
-          </div>
-          <h1 className="text-3xl md:text-4xl font-medium text-white tracking-tight mb-3">
+        <div className="flex flex-col items-center text-center mb-7 animate-in fade-in slide-in-from-bottom-8 duration-1000 ease-[cubic-bezier(0.32,0.72,0,1)]">
+          <img
+            src="/icon.svg"
+            alt="Password Manager"
+            className="w-16 h-16 mb-5 drop-shadow-[0_14px_30px_rgba(16,185,129,0.2)] select-none"
+          />
+          <h1 className="text-3xl md:text-4xl font-semibold text-white tracking-tight mb-2.5">
             {isCreating ? 'Tạo Vault' : 'Mở khóa Vault'}
           </h1>
-          <p className="text-zinc-400 text-sm max-w-[280px] leading-relaxed">
+          <p className="text-zinc-400 text-sm max-w-[290px] leading-relaxed">
             {isCreating 
               ? 'Thiết lập mật khẩu chủ. Dữ liệu được mã hóa Zero-Knowledge.' 
-              : 'Hệ thống yêu cầu mật khẩu chủ để giải mã dữ liệu.'}
+              : 'Nhập mật khẩu chủ để giải mã dữ liệu trên thiết bị này.'}
           </p>
         </div>
 
         {/* Form Container */}
-        <div className="p-1.5 rounded-[2rem] bg-white/[0.02] border border-white/5 animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-150 fill-mode-both ease-[cubic-bezier(0.32,0.72,0,1)] shadow-2xl">
-          <form onSubmit={handleSubmit} className="bg-[#0a0a0a]/80 backdrop-blur-xl rounded-[calc(2rem-0.375rem)] p-6 shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)] border border-white/5">
+        <div className="p-1.5 rounded-[2rem] bg-white/[0.03] border border-white/[0.07] animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-150 fill-mode-both ease-[cubic-bezier(0.32,0.72,0,1)] shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
+          <form onSubmit={handleSubmit} className="bg-[#0b0e14]/90 backdrop-blur-xl rounded-[calc(2rem-0.375rem)] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] border border-white/[0.05]">
             <div className="space-y-4">
               
               <div className="space-y-1.5 relative group">
@@ -99,7 +98,7 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-[1.25rem] px-5 py-4 pr-12 text-white placeholder-zinc-600 focus:outline-none focus:border-white/20 focus:bg-white/10 transition-all duration-300"
+                  className="w-full bg-white/[0.04] border border-white/10 rounded-[1.25rem] px-5 py-4 pr-12 text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 focus:bg-white/[0.07] transition-all duration-200"
                   placeholder="Mật khẩu chủ"
                   required
                   disabled={isLoading}
@@ -108,7 +107,8 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white transition-colors p-1"
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white transition-colors p-1.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 cursor-pointer"
                 >
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
@@ -120,7 +120,7 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
                     type={showConfirmPassword ? "text" : "password"}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full bg-white/5 border border-white/10 rounded-[1.25rem] px-5 py-4 pr-12 text-white placeholder-zinc-600 focus:outline-none focus:border-white/20 focus:bg-white/10 transition-all duration-300"
+                    className="w-full bg-white/[0.04] border border-white/10 rounded-[1.25rem] px-5 py-4 pr-12 text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 focus:bg-white/[0.07] transition-all duration-200"
                     placeholder="Xác nhận mật khẩu"
                     required
                     disabled={isLoading}
@@ -128,7 +128,8 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white transition-colors p-1"
+                    aria-label={showConfirmPassword ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white transition-colors p-1.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 cursor-pointer"
                   >
                     {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
@@ -136,13 +137,13 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
               )}
 
               {notice && (
-                <div className="text-emerald-400/90 text-[13px] font-medium px-2 text-center animate-in fade-in slide-in-from-top-2">
+                <div className="text-emerald-400 text-[13px] font-medium px-2 text-center animate-in fade-in slide-in-from-top-2">
                   {notice}
                 </div>
               )}
 
               {error && (
-                <div className="text-red-400/90 text-[13px] font-medium px-2 text-center animate-in fade-in slide-in-from-top-2">
+                <div className="text-red-400 text-[13px] font-medium px-2 text-center animate-in fade-in slide-in-from-top-2">
                   {error}
                 </div>
               )}
@@ -150,16 +151,13 @@ export default function VaultScreen({ onUnlocked, initialNotice }: Props) {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full group relative flex items-center justify-center bg-white hover:bg-zinc-100 text-black font-medium rounded-full px-6 py-4 mt-6 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full group flex items-center justify-center gap-2 bg-white hover:bg-zinc-200 text-zinc-950 font-semibold rounded-full px-6 py-4 mt-6 transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0e14] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span className="transform translate-x-0 group-hover:-translate-x-3 transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]">
-                  {isLoading ? 'Đang giải mã...' : isCreating ? 'Khởi tạo' : 'Mở khóa'}
-                </span>
-                
+                <span>{isLoading ? 'Đang giải mã...' : isCreating ? 'Khởi tạo' : 'Mở khóa'}</span>
                 {!isLoading && (
-                  <div className="absolute right-2 w-10 h-10 rounded-full bg-black/5 flex items-center justify-center opacity-0 group-hover:opacity-100 group-hover:translate-x-0 -translate-x-4 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]">
-                    {isCreating ? <ArrowRight size={16} strokeWidth={2} /> : <Unlock size={16} strokeWidth={2} />}
-                  </div>
+                  isCreating
+                    ? <ArrowRight size={16} strokeWidth={2} className="transition-transform duration-200 group-hover:translate-x-0.5" />
+                    : <Unlock size={16} strokeWidth={2} className="transition-transform duration-200 group-hover:scale-105" />
                 )}
               </button>
             </div>
