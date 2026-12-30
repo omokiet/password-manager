@@ -34,7 +34,7 @@ Tải bộ cài mới nhất tại **[GitHub Releases](https://github.com/omokie
 | :-- | :-- | :-- |
 | **Windows (x64)** | Phát hành tự động | Cài bằng `-setup.exe` hoặc `.msi` |
 | **Linux (x64)** | Phát hành tự động | `.AppImage` (cần cho auto-update), `.deb`, `.rpm` |
-| **macOS** | Build thủ công | Mã nguồn hỗ trợ đầy đủ; tạm tách khỏi CI release do queue runner |
+| **macOS** | Build thủ công | Mã nguồn hỗ trợ đầy đủ; hiện chưa phát hành bộ cài tự động |
 | **Android** | Build thủ công | Giao diện mobile companion |
 
 > **Cập nhật tự động:** Từ bản `v1.2.2` trở đi, app tự kiểm tra bản mới ở màn hình khóa và có nút kiểm tra trong **Cài đặt → Cập nhật ứng dụng**. Nếu bạn đang dùng `v1.2.1` hoặc cũ hơn, hãy cài tay `v1.2.2` một lần.
@@ -56,13 +56,13 @@ flowchart LR
 - **Mã hóa lưu trữ:** Toàn bộ `vault.db` mã hóa ở tầng block bằng SQLCipher (`PRAGMA key`).
 - **Dọn RAM (`zeroize`):** Khóa giải mã và mật khẩu plaintext được xóa về `0x00` khi drop hoặc khóa Vault.
 - **Auto-lock & Privacy Overlay:** Khóa sau 5 phút không thao tác (hoặc 60 giây khi chạy nền) và che mờ nội dung khi chuyển ứng dụng.
-- **Clipboard an toàn hơn:** Xóa ở phía Rust sau 30 giây kể cả khi đã khóa Vault hoặc cửa sổ mất focus; đóng app thì xóa ngay, không đụng nội dung bạn copy sau đó, và cảnh báo nếu OS chặn xóa.
+- **Clipboard an toàn hơn:** Tự xóa sau 30 giây kể cả khi đã khóa Vault hoặc cửa sổ mất focus; đóng app thì xóa ngay, không đụng nội dung bạn copy sau đó, và cảnh báo nếu OS chặn xóa.
 - **CSP chặt & quyền tối thiểu:** Không cho WebView gọi HTTP ra ngoài; link ngoài chỉ mở qua `opener` với scheme mặc định (`http`, `https`, `mailto`, `tel`).
 
-### Giới hạn đã biết
+### Lưu ý
 
-- **Lịch sử clipboard Windows (`Win+V`):** Nếu bật Clipboard History, mật khẩu đã copy vẫn còn trong lịch sử đó (chờ nâng Tauri lên 2.12+ để dùng `write_secret`, xem `PROBLEMS.md` #42).
-- **QR chuyển thiết bị:** Bản mới tạo PIN **12 số** (giảm rủi ro dò ngoại tuyến trên ảnh QR). Bản mới vẫn nhận PIN 4 số từ thiết bị cũ, nhưng thiết bị nhận bản cũ không nhập được PIN 12 số.
+- **Windows (`Win+V`):** Nếu bật Clipboard History, mật khẩu đã copy vẫn còn trong lịch sử Windows.
+- **QR chuyển thiết bị:** Bản mới dùng PIN 12 số (vẫn nhận PIN 4 số từ bản cũ, nhưng bản cũ không nhập được PIN 12 số).
 
 ---
 
@@ -125,4 +125,4 @@ npm run tauri build
 3. Push tag `v<version>` lên GitHub — workflow `.github/workflows/release.yml` sẽ:
    - Kiểm tra secrets, xác nhận tag khớp `tauri.conf.json` và tạo draft release.
    - Build và ký Ed25519 trên `ubuntu-22.04` và `windows-latest` (`timeout-minutes: 45`).
-   - Gom file `.sig`, sinh `latest.json` (không bị race ghi đè), upload `--clobber` rồi mới publish release.
+   - Gom file `.sig`, sinh `latest.json` rồi mới publish release.
