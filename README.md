@@ -9,6 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/omokiet/password-manager?label=release&color=10b981)](https://github.com/omokiet/password-manager/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/omokiet/password-manager/test.yml?branch=main&label=CI)](https://github.com/omokiet/password-manager/actions/workflows/test.yml)
 [![Platform](https://img.shields.io/badge/release-Windows%20%7C%20Linux-blue)](#tải-về--cài-đặt)
+[![License](https://img.shields.io/badge/license-MIT-zinc)](LICENSE)
 [![Stack](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20React-orange)](https://tauri.app)
 
 [Tải bản mới nhất](https://github.com/omokiet/password-manager/releases/latest) · [Kiến trúc bảo mật](#kiến-trúc-bảo-mật) · [Phím tắt](#phím-tắt) · [Phát triển](#phát-triển)
