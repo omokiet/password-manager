@@ -18,6 +18,9 @@ pub enum AppError {
     #[error("Lỗi clipboard: {0}")]
     ClipboardError(String),
 
+    #[error("Lỗi cập nhật: {0}")]
+    UpdateError(String),
+
     #[error("Vault đã khóa. {0}")]
     VaultLockedAfterError(String),
 

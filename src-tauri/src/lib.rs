@@ -22,13 +22,15 @@ pub fn run() {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }));
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }))
+            .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
     builder
@@ -47,6 +49,8 @@ pub fn run() {
             commands::import_backup,
             commands::read_file_content,
             commands::copy_to_clipboard,
+            commands::check_for_update,
+            commands::install_update,
             commands::gdrive_start_auth,
             commands::gdrive_cancel_auth,
             commands::gdrive_get_status,

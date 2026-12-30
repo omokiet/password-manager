@@ -11,6 +11,8 @@ use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri_plugin_updater::UpdaterExt;
 use zeroize::Zeroizing;
 
 use crate::crypto::{derive_key, generate_salt};
@@ -443,6 +445,71 @@ pub fn clear_clipboard_before_exit(app: &AppHandle) -> bool {
         app_for_exit.exit(0);
     });
     true
+}
+
+// ==========================================
+// Auto-Updater (Desktop only)
+// ==========================================
+
+#[derive(serde::Serialize)]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub version: String,
+    pub body: Option<String>,
+}
+
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let update = app
+            .updater()
+            .map_err(|e| AppError::UpdateError(e.to_string()))?
+            .check()
+            .await
+            .map_err(|e| AppError::UpdateError(e.to_string()))?;
+        return Ok(update.map(|u| UpdateInfo {
+            current_version: u.current_version,
+            version: u.version,
+            body: u.body,
+        }));
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<bool> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let Some(update) = app
+            .updater()
+            .map_err(|e| AppError::UpdateError(e.to_string()))?
+            .check()
+            .await
+            .map_err(|e| AppError::UpdateError(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        // Tải và xác thực chữ ký xong mới khóa Vault để lỗi mạng không làm mất phiên đang mở.
+        let bytes = update
+            .download(|_, _| {}, || {})
+            .await
+            .map_err(|e| AppError::UpdateError(e.to_string()))?;
+        *state.lock_db()? = None;
+        update
+            .install(bytes)
+            .map_err(|e| AppError::UpdateError(e.to_string()))?;
+        app.restart();
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state);
+        Ok(false)
+    }
 }
 
 // ==========================================

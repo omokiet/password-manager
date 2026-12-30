@@ -62,3 +62,9 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ```bash
 npm run tauri build
 ```
+
+### Phát hành & Tự động cập nhật (Desktop)
+- Push tag `v<version>` khớp với `version` trong `src-tauri/tauri.conf.json` (và `package.json` / `src-tauri/Cargo.toml`) để chạy `.github/workflows/release.yml`.
+- Cần cấu hình GitHub Actions secrets: `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `TAURI_SIGNING_PRIVATE_KEY` (và `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` nếu khóa có mật khẩu).
+- Workflow tạo bản nháp, build/ký 3 hệ điều hành, sinh `latest.json` sau khi tất cả nền tảng hoàn tất rồi mới publish release để tránh lỗi ghi đè `latest.json`.
+- Bản cũ hơn bản đầu tiên có updater cần cài tay 1 lần; từ đó trở đi app tự kiểm tra khi mở và trong **Cài đặt → Cập nhật ứng dụng**.

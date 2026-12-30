@@ -39,3 +39,9 @@ export interface GDriveStatusResponse {
   connected_at?: number;
   client_id?: string;
 }
+
+export interface UpdateInfo {
+  current_version: string;
+  version: string;
+  body?: string | null;
+}
