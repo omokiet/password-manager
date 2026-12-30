@@ -7,6 +7,7 @@ on:
 jobs:
   prepare:
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -39,12 +40,13 @@ jobs:
 
   build-and-release:
     needs: prepare
+    timeout-minutes: 45
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos-latest, ubuntu-22.04, windows-latest]
+        platform: [ubuntu-22.04, windows-latest]
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -65,10 +67,6 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Add Rust Targets (Mac)
-        if: matrix.platform == 'macos-latest'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -92,11 +90,11 @@ jobs:
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: false
-          args: ${{ matrix.platform == 'macos-latest' && '--target universal-apple-darwin' || '' }}
 
   publish-release:
     needs: build-and-release
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -122,19 +120,16 @@ jobs:
               const signature = fs.readFileSync(path.join("sigs", sigAsset.name), "utf8").trim();
               return { signature, url: bin.url };
             };
-            const mac = findSigned((n) => n.endsWith(".app.tar.gz"));
             const linux = findSigned((n) => n.endsWith(".AppImage"));
             const win = findSigned((n) => n.endsWith("-setup.exe")) || findSigned((n) => n.endsWith(".msi"));
-            if (!mac || !linux || !win) {
-              throw new Error(`Missing updater artifact: mac=${!!mac}, linux=${!!linux}, win=${!!win}`);
+            if (!linux || !win) {
+              throw new Error(`Missing updater artifact: linux=${!!linux}, win=${!!win}`);
             }
             const manifest = {
               version: tag.replace(/^v/, ""),
               notes: `Password Manager ${tag}`,
               pub_date: new Date().toISOString(),
               platforms: {
-                "darwin-aarch64": mac,
-                "darwin-x86_64": mac,
                 "linux-x86_64": linux,
                 "windows-x86_64": win,
               },
