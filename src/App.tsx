@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import VaultScreen from './components/VaultScreen';
 import Dashboard from './components/Dashboard';
 import PrivacyOverlay from './components/PrivacyOverlay';
+import { UpdateInfo } from './shared/types';
 
 const BACKGROUND_GRACE_PERIOD_MS = 60000;
 
@@ -10,7 +11,33 @@ export default function App() {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [lockNotice, setLockNotice] = useState('');
   const [isPrivacyCoverVisible, setIsPrivacyCoverVisible] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [isInstallingUpdate, setIsInstallingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState('');
   const backgroundTimeRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    invoke<UpdateInfo | null>('check_for_update')
+      .then((info) => {
+        if (active && info) setAvailableUpdate(info);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleInstallUpdate = async () => {
+    setIsInstallingUpdate(true);
+    setUpdateError('');
+    try {
+      await invoke<boolean>('install_update');
+    } catch (e) {
+      setUpdateError(String(e));
+      setIsInstallingUpdate(false);
+    }
+  };
 
   useEffect(() => {
     const handleVisibilityChange = async () => {
@@ -77,6 +104,35 @@ export default function App() {
           />
         )}
       </main>
+
+      {!isUnlocked && availableUpdate && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2.5 rounded-full bg-zinc-900/95 border border-white/10 shadow-2xl text-xs text-zinc-200 max-w-[calc(100vw-2rem)]"
+        >
+          <span className="truncate">
+            Có bản mới <strong>v{availableUpdate.version}</strong>
+            {updateError ? ` — ${updateError}` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={handleInstallUpdate}
+            disabled={isInstallingUpdate}
+            className="px-3 py-1 rounded-full bg-white text-black font-medium hover:bg-zinc-200 disabled:opacity-50 shrink-0 cursor-pointer"
+          >
+            {isInstallingUpdate ? 'Đang tải...' : 'Cập nhật'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAvailableUpdate(null)}
+            disabled={isInstallingUpdate}
+            aria-label="Đóng thông báo cập nhật"
+            className="text-zinc-400 hover:text-white disabled:opacity-50 shrink-0 cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 }

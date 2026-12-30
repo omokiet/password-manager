@@ -9,6 +9,10 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: any[]) => mockInvoke(...args),
 }));
 
+vi.mock('@tauri-apps/api/app', () => ({
+  getVersion: vi.fn().mockResolvedValue('1.2.1'),
+}));
+
 describe('SettingsPanel Component', () => {
   const mockOnBack = vi.fn();
   const mockOnHome = vi.fn();
@@ -263,5 +267,33 @@ describe('SettingsPanel Component', () => {
       expect(screen.queryByText('Hủy đăng nhập')).not.toBeInTheDocument();
     });
     expect(mockShowToast).not.toHaveBeenCalledWith(expect.stringContaining('Lỗi kết nối Google Drive'));
+  });
+
+  it('shows up-to-date message when no update is available', async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === 'gdrive_get_status') return { is_connected: false };
+      if (cmd === 'check_for_update') return null;
+      return undefined;
+    });
+    renderSettingsPanel();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Kiểm tra cập nhật' }));
+
+    expect(await screen.findByText('Bạn đang dùng phiên bản mới nhất.')).toBeInTheDocument();
+  });
+
+  it('shows available version and triggers install_update when clicked', async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === 'gdrive_get_status') return { is_connected: false };
+      if (cmd === 'check_for_update') return { current_version: '1.2.1', version: '1.2.2', body: 'Fix' };
+      if (cmd === 'install_update') return true;
+      return undefined;
+    });
+    renderSettingsPanel();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Kiểm tra cập nhật' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cập nhật lên v1.2.2' }));
+
+    expect(mockInvoke).toHaveBeenCalledWith('install_update');
   });
 });

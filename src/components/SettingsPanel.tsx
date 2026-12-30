@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import {
   ShieldAlert,
@@ -18,7 +19,7 @@ import {
 import RestoreBackup from './RestoreBackup';
 import GoogleDriveGuideModal from './GoogleDriveGuideModal';
 import { getPasswordStrength } from '../utils/passwordStrength';
-import { CloudBackupItem, GDriveStatusResponse } from '../shared/types';
+import { CloudBackupItem, GDriveStatusResponse, UpdateInfo } from '../shared/types';
 
 interface Props {
   onBack: () => void;
@@ -45,6 +46,9 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
   const [isBackingUpGDrive, setIsBackingUpGDrive] = useState(false);
   const [isLoadingBackups, setIsLoadingBackups] = useState(false);
   const [selectedBackupForRestore, setSelectedBackupForRestore] = useState<CloudBackupItem | null>(null);
+  const [appVersion, setAppVersion] = useState('');
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'available' | 'installing'>('idle');
 
   const fetchGDriveStatus = async () => {
     try {
@@ -72,7 +76,39 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
 
   useEffect(() => {
     fetchGDriveStatus();
+    getVersion().then(setAppVersion).catch(() => {});
   }, []);
+
+  const handleCheckForUpdate = async () => {
+    setUpdateStatus('checking');
+    try {
+      const info = await invoke<UpdateInfo | null>('check_for_update');
+      if (info) {
+        setUpdateInfo(info);
+        setUpdateStatus('available');
+      } else {
+        setUpdateInfo(null);
+        setUpdateStatus('latest');
+      }
+    } catch (err) {
+      setUpdateStatus('idle');
+      showToast(`Lỗi kiểm tra cập nhật: ${String(err)}`);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    setUpdateStatus('installing');
+    try {
+      const installed = await invoke<boolean>('install_update');
+      if (!installed) {
+        setUpdateInfo(null);
+        setUpdateStatus('latest');
+      }
+    } catch (err) {
+      setUpdateStatus('available');
+      showToast(`Lỗi cập nhật: ${String(err)}`);
+    }
+  };
 
   const handleConfirmGuide = async () => {
     isAuthCancelledRef.current = false;
@@ -456,6 +492,54 @@ export default function SettingsPanel({ onBack, onHome, onLock, onVaultCleared, 
                   )}
                 </div>
               </div>
+            )}
+          </div>
+        </div>
+
+        <div className="p-1.5 rounded-[2.5rem] bg-white/[0.02] border border-white/5 shadow-2xl mt-8">
+          <div className="bg-[#0a0a0a]/60 backdrop-blur-3xl rounded-[calc(2.5rem-0.375rem)] p-8 shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)] border border-white/5 space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-zinc-300">
+                  <Download size={18} />
+                </div>
+                <div>
+                  <h3 className="font-medium text-white">Cập nhật ứng dụng</h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    {appVersion ? `Phiên bản hiện tại: v${appVersion}` : 'Tự động kiểm tra bản phát hành mới từ GitHub'}
+                  </p>
+                </div>
+              </div>
+              {updateStatus === 'available' && updateInfo ? (
+                <button
+                  type="button"
+                  onClick={handleInstallUpdate}
+                  className="px-4 py-2.5 bg-white text-black hover:bg-zinc-200 font-medium rounded-xl text-xs transition-colors shrink-0 cursor-pointer"
+                >
+                  Cập nhật lên v{updateInfo.version}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCheckForUpdate}
+                  disabled={updateStatus === 'checking' || updateStatus === 'installing'}
+                  className="px-4 py-2.5 bg-white/5 hover:bg-white/10 disabled:opacity-50 text-zinc-200 border border-white/10 font-medium rounded-xl text-xs transition-colors shrink-0 cursor-pointer"
+                >
+                  {updateStatus === 'checking'
+                    ? 'Đang kiểm tra...'
+                    : updateStatus === 'installing'
+                      ? 'Đang tải & cài...'
+                      : 'Kiểm tra cập nhật'}
+                </button>
+              )}
+            </div>
+            {updateStatus === 'latest' && (
+              <p className="text-xs text-emerald-400">Bạn đang dùng phiên bản mới nhất.</p>
+            )}
+            {updateStatus === 'available' && updateInfo && (
+              <p className="text-xs text-amber-300">
+                Đã có bản v{updateInfo.version}. Nhấn cập nhật sẽ tải, kiểm tra chữ ký, khóa Vault và khởi động lại.
+              </p>
             )}
           </div>
         </div>

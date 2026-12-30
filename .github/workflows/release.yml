@@ -5,7 +5,40 @@ on:
       - "v*"
 
 jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Source code checkout
+        uses: actions/checkout@v4
+
+      - name: Validate tag version and secrets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$GDRIVE_CLIENT_ID" ] || [ -z "$GDRIVE_CLIENT_SECRET" ]; then
+            echo "Error: Missing GDRIVE_CLIENT_ID or GDRIVE_CLIENT_SECRET in GitHub Actions secrets."
+            exit 1
+          fi
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "Error: Missing TAURI_SIGNING_PRIVATE_KEY in GitHub Actions secrets."
+            exit 1
+          fi
+          CONF_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          EXPECTED_TAG="v${CONF_VERSION}"
+          if [ "${GITHUB_REF_NAME}" != "${EXPECTED_TAG}" ]; then
+            echo "Error: Tag ${GITHUB_REF_NAME} does not match src-tauri/tauri.conf.json version (${EXPECTED_TAG})."
+            exit 1
+          fi
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || \
+            gh release create "${GITHUB_REF_NAME}" --draft --title "Password Manager ${GITHUB_REF_NAME}" --notes "Password Manager ${GITHUB_REF_NAME}"
+
   build-and-release:
+    needs: prepare
     permissions:
       contents: write
     strategy:
@@ -45,26 +78,68 @@ jobs:
       - name: Install Frontend Dependencies
         run: npm install
 
-      - name: Verify Google Drive OAuth Secrets
-        shell: bash
-        env:
-          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
-          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
-        run: |
-          if [ -z "$GDRIVE_CLIENT_ID" ] || [ -z "$GDRIVE_CLIENT_SECRET" ]; then
-            echo "Error: Missing GDRIVE_CLIENT_ID or GDRIVE_CLIENT_SECRET in GitHub Actions secrets."
-            exit 1
-          fi
-
-      - name: Build app & Release
+      - name: Build app & Upload draft assets
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Password Manager ${{github.ref_name}}"
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
+          includeUpdaterJson: false
           args: ${{ matrix.platform == 'macos-latest' && '--target universal-apple-darwin' || '' }}
+
+  publish-release:
+    needs: build-and-release
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Generate latest.json and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p sigs
+          gh release download "${TAG}" --pattern "*.sig" --dir sigs --repo "${REPO}"
+          gh release view "${TAG}" --json assets --repo "${REPO}" > assets.json
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const tag = process.env.TAG;
+            const assets = JSON.parse(fs.readFileSync("assets.json", "utf8")).assets;
+            const findSigned = (predicate) => {
+              const bin = assets.find((a) => !a.name.endsWith(".sig") && predicate(a.name));
+              if (!bin) return null;
+              const sigAsset = assets.find((a) => a.name === bin.name + ".sig");
+              if (!sigAsset) throw new Error("Missing signature for " + bin.name);
+              const signature = fs.readFileSync(path.join("sigs", sigAsset.name), "utf8").trim();
+              return { signature, url: bin.url };
+            };
+            const mac = findSigned((n) => n.endsWith(".app.tar.gz"));
+            const linux = findSigned((n) => n.endsWith(".AppImage"));
+            const win = findSigned((n) => n.endsWith("-setup.exe")) || findSigned((n) => n.endsWith(".msi"));
+            if (!mac || !linux || !win) {
+              throw new Error(`Missing updater artifact: mac=${!!mac}, linux=${!!linux}, win=${!!win}`);
+            }
+            const manifest = {
+              version: tag.replace(/^v/, ""),
+              notes: `Password Manager ${tag}`,
+              pub_date: new Date().toISOString(),
+              platforms: {
+                "darwin-aarch64": mac,
+                "darwin-x86_64": mac,
+                "linux-x86_64": linux,
+                "windows-x86_64": win,
+              },
+            };
+            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
+          '
+          gh release upload "${TAG}" latest.json --clobber --repo "${REPO}"
+          gh release edit "${TAG}" --draft=false --repo "${REPO}"
