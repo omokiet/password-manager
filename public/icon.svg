@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#191e2a" />
+      <stop offset="55%" stop-color="#0d1017" />
+      <stop offset="100%" stop-color="#07090d" />
+    </linearGradient>
+    <radialGradient id="glowTop" cx="0.5" cy="0.16" r="0.62">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#10b981" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowBottom" cx="0.5" cy="0.92" r="0.55">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.03" />
+    </linearGradient>
+    <linearGradient id="shackle" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eef2f8" />
+      <stop offset="100%" stop-color="#94a3b8" />
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc" />
+      <stop offset="100%" stop-color="#cbd5e1" />
+    </linearGradient>
+    <linearGradient id="bodyHighlight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="keyholeGlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+  </defs>
+
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="url(#bg)" />
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="url(#glowTop)" />
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="url(#glowBottom)" />
+  <rect x="40" y="40" width="944" height="944" rx="212" fill="none" stroke="url(#rim)" stroke-width="6" />
+
+  <g filter="url(#shadow)">
+    <path
+      d="M 356 468 L 356 354 A 156 156 0 0 1 668 354 L 668 468"
+      fill="none"
+      stroke="url(#shackle)"
+      stroke-width="66"
+      stroke-linecap="round"
+    />
+    <rect x="260" y="446" width="504" height="368" rx="76" fill="url(#body)" />
+    <rect x="266" y="452" width="492" height="170" rx="70" fill="url(#bodyHighlight)" />
+
+    <circle cx="512" cy="596" r="52" fill="#0d111a" />
+    <path d="M 480 622 L 544 622 L 534 714 A 22 22 0 0 1 512 732 A 22 22 0 0 1 490 714 Z" fill="#0d111a" />
+    <circle cx="512" cy="596" r="22" fill="url(#keyholeGlow)" />
+  </g>
+</svg>
