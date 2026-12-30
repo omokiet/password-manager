@@ -110,6 +110,7 @@ jobs:
           node -e '
             const fs = require("fs");
             const path = require("path");
+            const repo = process.env.REPO;
             const tag = process.env.TAG;
             const assets = JSON.parse(fs.readFileSync("assets.json", "utf8")).assets;
             const findSigned = (predicate) => {
@@ -118,7 +119,9 @@ jobs:
               const sigAsset = assets.find((a) => a.name === bin.name + ".sig");
               if (!sigAsset) throw new Error("Missing signature for " + bin.name);
               const signature = fs.readFileSync(path.join("sigs", sigAsset.name), "utf8").trim();
-              return { signature, url: bin.url };
+              // Draft releases expose temporary untagged-* URLs, which 404 after publishing.
+              const url = `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(bin.name)}`;
+              return { signature, url };
             };
             const linux = findSigned((n) => n.endsWith(".AppImage"));
             const win = findSigned((n) => n.endsWith("-setup.exe")) || findSigned((n) => n.endsWith(".msi"));
