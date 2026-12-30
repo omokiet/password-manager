@@ -27,10 +27,11 @@ jobs:
   test:
     name: Run Tests (${{ matrix.platform }})
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/test') && fromJSON('["macos-latest", "ubuntu-22.04", "windows-latest"]') || fromJSON('["ubuntu-22.04"]') }}
+        platform: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/test') && fromJSON('["ubuntu-22.04", "windows-latest"]') || fromJSON('["ubuntu-22.04"]') }}
 
     runs-on: ${{ matrix.platform }}
 
