@@ -45,7 +45,7 @@ export const GoogleDriveGuideModal: React.FC<GoogleDriveGuideModalProps> = ({
           <div className="p-3 bg-zinc-800/60 border border-zinc-700/50 rounded-xl flex items-start gap-2.5">
             <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <p className="text-xs text-zinc-300 leading-relaxed">
-              <strong className="text-emerald-400">Cam kết Zero-Knowledge:</strong> Dữ liệu sao lưu được mã hóa 100% bằng AES-256-GCM trước khi gửi. Google chỉ nhận file nhị phân mã hóa và không thể đọc mật khẩu của bạn.
+              <strong className="text-emerald-400">Cam kết Zero-Knowledge:</strong> Dữ liệu sao lưu được mã hóa 100% bằng AES-256 (SQLCipher) trước khi gửi. Google chỉ nhận dữ liệu đã mã hóa và không thể đọc mật khẩu của bạn.
             </p>
           </div>
 

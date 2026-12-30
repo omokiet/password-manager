@@ -7,6 +7,7 @@ import { useVault } from '../../hooks/useVault';
 function createVaultMock(overrides: Partial<ReturnType<typeof useVault>> = {}): ReturnType<typeof useVault> {
   return {
     entries: [],
+    loadError: '',
     search: '',
     setSearch: vi.fn(),
     selectedEntry: {
@@ -62,6 +63,7 @@ function createVaultMock(overrides: Partial<ReturnType<typeof useVault>> = {}): 
     handleSave: vi.fn((e) => e.preventDefault()),
     handleDelete: vi.fn(),
     copyToClipboard: vi.fn(),
+    handleGeneratedPassword: vi.fn(),
     handleAddCustomField: vi.fn(),
     handleUpdateCustomField: vi.fn(),
     handleRemoveCustomField: vi.fn(),

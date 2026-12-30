@@ -12,16 +12,18 @@ interface Props {
   onImportEntry?: (entry: Partial<PasswordEntry>) => Promise<void>;
 }
 
+// Ai có ảnh mã QR đều dò PIN ngoại tuyến được, nên PIN phải đủ dài.
+const PIN_LENGTH = 12;
+
 export function generateSecurePin(): string {
-  const range = 9000;
-  const limit = Math.floor(0x1_0000_0000 / range) * range;
-  const buf = new Uint32Array(1);
-  let value: number;
-  do {
-    window.crypto.getRandomValues(buf);
-    value = buf[0];
-  } while (value >= limit);
-  return String(1000 + (value % range));
+  const byte = new Uint8Array(1);
+  let pin = '';
+  while (pin.length < PIN_LENGTH) {
+    window.crypto.getRandomValues(byte);
+    // Bỏ 250..255, nếu không các số 0-5 sẽ xuất hiện nhiều hơn.
+    if (byte[0] < 250) pin += byte[0] % 10;
+  }
+  return pin;
 }
 
 export default function QrTransferModal({ mode, entry, onClose, onImportEntry }: Props) {
@@ -55,14 +57,17 @@ export default function QrTransferModal({ mode, entry, onClose, onImportEntry }:
       setErrorMsg('');
       setIsScanningCamera(true);
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.setAttribute('playsinline', 'true');
-        await videoRef.current.play();
-        scanVideoFrame();
+      if (!videoRef.current) {
+        // Modal đã đóng trong lúc chờ cấp quyền, không còn ai tắt camera này.
+        stream.getTracks().forEach((t) => t.stop());
+        return;
       }
+      videoRef.current.srcObject = stream;
+      videoRef.current.setAttribute('playsinline', 'true');
+      await videoRef.current.play();
+      scanVideoFrame();
     } catch (err: any) {
-      setIsScanningCamera(false);
+      stopCamera();
       setErrorMsg('Không thể mở camera: ' + (err.message || 'Thiết bị không hỗ trợ'));
     }
   };
@@ -134,7 +139,7 @@ export default function QrTransferModal({ mode, entry, onClose, onImportEntry }:
 
   const handleDecryptAndImport = async () => {
     if (!inputPin || inputPin.length < 4) {
-      setErrorMsg('Vui lòng nhập mã PIN 4 chữ số');
+      setErrorMsg('Vui lòng nhập mã PIN hiển thị trên thiết bị gửi');
       return;
     }
 
@@ -199,9 +204,9 @@ export default function QrTransferModal({ mode, entry, onClose, onImportEntry }:
               )}
             </div>
 
-            <div className="bg-white/5 border border-white/10 px-4 py-2 rounded-2xl flex items-center gap-3">
+            <div className="bg-white/5 border border-white/10 px-4 py-2 rounded-2xl flex flex-wrap items-center justify-center gap-x-3">
               <span className="text-xs text-zinc-400">Mã PIN một lần:</span>
-              <span className="font-mono text-lg font-bold text-white tracking-widest">{pin}</span>
+              <span className="font-mono text-lg font-bold text-white tracking-widest whitespace-nowrap">{pin.replace(/\d{4}(?=\d)/g, '$& ')}</span>
             </div>
             <p className="text-[11px] text-zinc-500 text-center">
               Dữ liệu được mã hóa AES-256-GCM. Thiết bị nhận cần quét mã và nhập đúng mã PIN này.
@@ -244,15 +249,15 @@ export default function QrTransferModal({ mode, entry, onClose, onImportEntry }:
         {mode === 'import' && scannedPayload && (
           <div className="flex flex-col items-center gap-4 w-full pt-2">
             <p className="text-xs text-zinc-400 text-center">
-              Đã nhận diện mã QR. Vui lòng nhập mã PIN gồm 4 số để giải mã:
+              Đã nhận diện mã QR. Vui lòng nhập mã PIN hiển thị trên thiết bị gửi:
             </p>
             <input 
               type="text" 
-              maxLength={4}
-              placeholder="PIN 4 số"
+              inputMode="numeric"
+              placeholder="Mã PIN"
               value={inputPin}
-              onChange={(e) => setInputPin(e.target.value.replace(/\D/g, ''))}
-              className="bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-center font-mono text-xl tracking-widest text-white focus:outline-none focus:border-white/20 w-40"
+              onChange={(e) => setInputPin(e.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH))}
+              className="bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-center font-mono text-xl tracking-widest text-white focus:outline-none focus:border-white/20 w-full"
               autoFocus
             />
             <div className="flex gap-2 w-full justify-end pt-2">

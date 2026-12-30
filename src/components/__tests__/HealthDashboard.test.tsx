@@ -151,5 +151,41 @@ describe('HealthDashboard Component', () => {
     screen.getByRole('button', { name: 'Cập nhật' }).click();
     expect(onEdit).toHaveBeenCalledWith(entries[0]);
   });
+
+  it('ages a password from its last change, not from the last edit of the entry', () => {
+    const day = 24 * 60 * 60;
+    const now = Math.floor(Date.now() / 1000);
+    const base = { username: 'u', url: '', notes: '', category: 'Work', is_favorite: false };
+    const entries: PasswordEntry[] = [
+      {
+        ...base,
+        id: '1',
+        title: 'Only notes edited today',
+        password: 'StrongPassword123!',
+        created_at: now - 100 * day,
+        updated_at: now,
+        password_history: [],
+      },
+      {
+        ...base,
+        id: '2',
+        title: 'Password changed recently',
+        password: 'AnotherStrongPwd456!',
+        created_at: now - 400 * day,
+        updated_at: now,
+        password_history: [
+          { old_password: 'first', changed_at: now - 200 * day },
+          { old_password: 'second', changed_at: now - 5 * day },
+        ],
+      },
+    ];
+
+    render(<HealthDashboard entries={entries} onBack={() => {}} onHome={() => {}} />);
+
+    expect(screen.getByText('Mật khẩu cũ hơn 90 ngày (1)')).toBeInTheDocument();
+    expect(screen.getByText('Only notes edited today')).toBeInTheDocument();
+    expect(screen.getByText(/100 ngày trước/)).toBeInTheDocument();
+    expect(screen.queryByText('Password changed recently')).not.toBeInTheDocument();
+  });
 });
 

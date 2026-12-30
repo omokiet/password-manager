@@ -1,7 +1,7 @@
 import { PasswordEntry } from '../types';
 import { getPasswordStrength } from './passwordStrength';
 
-const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
+const OLD_PASSWORD_DAYS = 90;
 
 export interface ReusedPasswordGroup {
   groupIndex: number;
@@ -17,9 +17,12 @@ export interface VaultHealthSummary {
   issueEntryIds: Set<string>;
 }
 
-export function getEntryAgeDays(updatedAt: number, nowMs = Date.now()): number {
-  const updatedAtMs = updatedAt > 1e11 ? updatedAt : updatedAt * 1000;
-  return Math.max(0, Math.floor((nowMs - updatedAtMs) / (24 * 60 * 60 * 1000)));
+// updated_at also moves when only the notes change, so age counts from the last password change.
+export function getPasswordAgeDays(entry: PasswordEntry, nowMs = Date.now()): number {
+  const lastChange = entry.password_history?.[entry.password_history.length - 1];
+  const changedAt = lastChange?.changed_at ?? entry.created_at;
+  const changedAtMs = changedAt > 1e11 ? changedAt : changedAt * 1000;
+  return Math.max(0, Math.floor((nowMs - changedAtMs) / (24 * 60 * 60 * 1000)));
 }
 
 export function analyzeVaultHealth(entries: PasswordEntry[], nowMs = Date.now()): VaultHealthSummary {
@@ -45,10 +48,7 @@ export function analyzeVaultHealth(entries: PasswordEntry[], nowMs = Date.now())
     }
   }
 
-  const oldEntries = entries.filter((e) => {
-    const updatedAtMs = e.updated_at > 1e11 ? e.updated_at : e.updated_at * 1000;
-    return nowMs - updatedAtMs > NINETY_DAYS_MS;
-  });
+  const oldEntries = entries.filter((e) => getPasswordAgeDays(e, nowMs) >= OLD_PASSWORD_DAYS);
 
   const score =
     entries.length === 0

@@ -11,6 +11,7 @@ interface Props {
 
 export default function EntryDetailForm({ vault, isMobile }: Props) {
   const {
+    entries,
     selectedEntry,
     setSelectedEntry,
     isEditing,
@@ -502,7 +503,7 @@ export default function EntryDetailForm({ vault, isMobile }: Props) {
             type="button"
             onClick={() => {
               setIsEditing(false);
-              if (!selectedEntry.id) setSelectedEntry(null);
+              setSelectedEntry(entries.find((e) => e.id === selectedEntry.id) ?? null);
             }}
             className={`bg-transparent border border-white/15 hover:border-white/30 text-zinc-300 rounded-full font-medium transition-colors ${
               isMobile ? 'py-3 px-5 text-sm order-2 sm:order-1' : 'px-6 py-3'

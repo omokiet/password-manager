@@ -1,10 +1,15 @@
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { useVault } from '../useVault';
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn(() => Promise.resolve(() => {})),
 }));
 
 describe('useVault', () => {
@@ -15,36 +20,58 @@ describe('useVault', () => {
       if (cmd === 'get_all_entries') return [];
       return undefined;
     });
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockResolvedValue(undefined),
-        readText: vi.fn().mockResolvedValue('secret'),
-      },
-    });
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('cancels pending clipboard clear and toast timers when vault locks', async () => {
-    const onLock = vi.fn();
-    const { result } = renderHook(() => useVault({ onLock }));
+  it('hands the 30s clipboard clearing to the backend, where locking cannot cancel it', async () => {
+    const { result } = renderHook(() => useVault({ onLock: vi.fn() }));
 
     await act(async () => {
       await result.current.copyToClipboard('secret');
     });
+
+    expect(invoke).toHaveBeenCalledWith('copy_to_clipboard', { text: 'secret', clearAfterMs: 30000 });
     expect(result.current.toast).toBe('Đã copy vào clipboard');
+    expect(result.current.clipboardExpiresAt).not.toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(30000);
+    });
+    expect(result.current.clipboardExpiresAt).toBeNull();
+  });
+
+  it('says so when copying fails, so the user does not paste stale content', async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd === 'copy_to_clipboard') throw 'clipboard busy';
+      return [];
+    });
+    const { result } = renderHook(() => useVault({ onLock: vi.fn() }));
 
     await act(async () => {
-      await result.current.handleLock();
+      await result.current.copyToClipboard('secret');
     });
-    expect(onLock).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      vi.advanceTimersByTime(31000);
+    expect(result.current.toast).toBe('Lỗi khi copy');
+    expect(result.current.clipboardExpiresAt).toBeNull();
+  });
+
+  it('warns when the backend reports that clearing the clipboard failed', async () => {
+    let onClearFailed: (() => void) | undefined;
+    vi.mocked(listen).mockImplementationOnce(async (event, handler) => {
+      if (event === 'clipboard-clear-failed') onClearFailed = () => handler({} as any);
+      return () => {};
     });
-    expect(navigator.clipboard.readText).not.toHaveBeenCalled();
+    const { result } = renderHook(() => useVault({ onLock: vi.fn() }));
+    await act(async () => {});
+
+    act(() => {
+      onClearFailed?.();
+    });
+
+    expect(result.current.toast).toBe('Cảnh báo: OS chặn xóa clipboard');
   });
 
   it('resets toast timer when showToast is called consecutively', () => {

@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { PasswordEntry, CustomField, CustomFieldType } from '../../types';
 import {
   buildCategoryGroups,
@@ -65,6 +66,7 @@ export function matchesEntrySearch(entry: PasswordEntry, query: string): boolean
 
 export function useVault({ onLock }: UseVaultOptions) {
   const [entries, setEntries] = useState<PasswordEntry[]>([]);
+  const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [selectedEntry, setSelectedEntry] = useState<PasswordEntry | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -102,6 +104,27 @@ export function useVault({ onLock }: UseVaultOptions) {
 
   useEffect(() => () => clearTimers(), []);
 
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    listen('clipboard-clear-failed', () => {
+      showToast('Cảnh báo: OS chặn xóa clipboard');
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // Mật khẩu đang hiện không được lộ sang mục khác; layout effect để không nháy một khung hình.
+  useLayoutEffect(() => {
+    setShowPassword(false);
+    setShowHistoryIdx(null);
+  }, [selectedEntry?.id]);
+
   const navigateTo = (view: 'vault' | 'settings' | 'health' | 'guide') => {
     if (viewMode === view) return;
     if (view === 'vault') {
@@ -123,8 +146,10 @@ export function useVault({ onLock }: UseVaultOptions) {
     try {
       const data: PasswordEntry[] = await invoke('get_all_entries');
       setEntries(data);
+      setLoadError('');
     } catch (e) {
       console.error('Failed to load entries:', e);
+      setLoadError(String(e));
     }
   };
 
@@ -214,15 +239,16 @@ export function useVault({ onLock }: UseVaultOptions) {
   };
 
   const handleDelete = async (id: string) => {
+    setDeleteConfirmId(null);
     try {
       await invoke('delete_entry', { id });
       setSelectedEntry(null);
       setIsEditing(false);
-      setDeleteConfirmId(null);
       await loadEntries();
       showToast('Đã xóa mục');
     } catch (err) {
       console.error(err);
+      showToast('Lỗi khi xóa');
     }
   };
 
@@ -237,27 +263,23 @@ export function useVault({ onLock }: UseVaultOptions) {
 
   const copyToClipboard = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await invoke('copy_to_clipboard', { text, clearAfterMs: CLIPBOARD_TIMEOUT_MS });
       showToast('Đã copy vào clipboard');
       setClipboardExpiresAt(Date.now() + CLIPBOARD_TIMEOUT_MS);
       if (clipboardTimerRef.current) clearTimeout(clipboardTimerRef.current);
       clipboardTimerRef.current = setTimeout(() => {
         clipboardTimerRef.current = null;
         setClipboardExpiresAt(null);
-        navigator.clipboard
-          .readText()
-          .then((current) => {
-            if (current === text) {
-              navigator.clipboard.writeText('');
-            }
-          })
-          .catch(() => {
-            showToast('Cảnh báo: OS chặn xóa clipboard');
-          });
       }, CLIPBOARD_TIMEOUT_MS);
     } catch (err) {
       console.error(err);
+      showToast('Lỗi khi copy');
     }
+  };
+
+  const handleGeneratedPassword = (password: string) => {
+    if (isEditing && selectedEntry) setSelectedEntry({ ...selectedEntry, password });
+    else copyToClipboard(password);
   };
 
   const handleAddCustomField = (type: CustomFieldType) => {
@@ -408,8 +430,6 @@ export function useVault({ onLock }: UseVaultOptions) {
               : filtered.length - 1
             : (currentIdx + delta + filtered.length) % filtered.length;
         setSelectedEntry(filtered[nextIdx]);
-        setShowPassword(false);
-        setShowHistoryIdx(null);
       }
     };
 
@@ -430,6 +450,7 @@ export function useVault({ onLock }: UseVaultOptions) {
 
   return {
     entries,
+    loadError,
     search,
     setSearch,
     selectedEntry,
@@ -470,6 +491,7 @@ export function useVault({ onLock }: UseVaultOptions) {
     handleSave,
     handleDelete,
     copyToClipboard,
+    handleGeneratedPassword,
     handleAddCustomField,
     handleUpdateCustomField,
     handleRemoveCustomField,

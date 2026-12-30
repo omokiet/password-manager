@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use tauri_app_lib::commands::{change_master_password_at, create_vault_at, unlock_vault_at, AppState};
 use tauri_app_lib::crypto::{derive_key, generate_salt};
 use tauri_app_lib::db::{add_entry, create_vault, get_all_entries, open_vault, update_entry};
@@ -168,3 +169,18 @@ fn test_create_unlock_and_change_master_password_commands() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn countdown_of_an_older_copy_does_not_clear_a_newer_one() {
+    let state = AppState::default();
+    let start = Instant::now();
+    let after = |secs| start + Duration::from_secs(secs);
+    let mut slot = state.copied_text.lock().unwrap();
+    let first = slot.record(after(30), "secret".to_string().into());
+    let second = slot.record(after(55), "secret".to_string().into());
+
+    assert!(slot.take_if_due(first, after(30)).is_none());
+    assert!(slot.take_if_due(first, after(55)).is_none());
+    assert!(slot.take_if_due(second, after(30)).is_none());
+    assert_eq!(slot.take_if_due(second, after(55)).unwrap().as_str(), "secret");
+    assert!(slot.take_if_due(second, after(55)).is_none());
+}

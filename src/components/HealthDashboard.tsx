@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { PasswordEntry } from '../types';
-import { analyzeVaultHealth, getEntryAgeDays } from '../utils/vaultHealth';
+import { analyzeVaultHealth, getPasswordAgeDays } from '../utils/vaultHealth';
 import {
   Activity,
   AlertTriangle,
@@ -280,7 +280,7 @@ export default function HealthDashboard({ entries, onBack, onHome, onEdit }: Pro
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-zinc-200 truncate">{e.title}</div>
                       <div className="text-xs text-zinc-400 truncate">
-                        {e.username || 'Không có tên đăng nhập'} · {getEntryAgeDays(e.updated_at)} ngày trước
+                        {e.username || 'Không có tên đăng nhập'} · {getPasswordAgeDays(e)} ngày trước
                       </div>
                     </div>
                     {onEdit && (

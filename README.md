@@ -14,7 +14,7 @@ Mật khẩu chủ không bao giờ lưu trên đĩa. Toàn bộ cơ sở dữ l
 - **Memory Zeroization**: Khóa giải mã và plaintext mật khẩu được bọc trong các struct thực thi `zeroize`. RAM được xóa sạch về `0x00` ngay khi drop hoặc khi vault bị khóa.
 - **Auto-lock**: Tự động khóa vault và xóa key khỏi RAM sau 5 phút không tương tác, hoặc khi app chuyển sang chế độ nền (60s grace period).
 - **Chống rò rỉ giao diện (Privacy Overlay)**: Tự động che mờ màn hình khi chuyển ứng dụng (chống chụp trộm màn hình trên App Switcher).
-- **Clipboard Sanitization**: Tự động xóa nội dung sao chép sau 30 giây.
+- **Clipboard Sanitization**: Tự động xóa nội dung sao chép sau 30 giây, kể cả khi đã khóa vault hoặc đang ở ứng dụng khác. Đóng app thì xóa ngay.
 
 ---
 
@@ -27,7 +27,7 @@ Mật khẩu chủ không bao giờ lưu trên đĩa. Toàn bộ cơ sở dữ l
 - **Kiểm tra độ mạnh (Health Dashboard)**: Phân tích mật khẩu yếu, dùng lặp lại theo nhóm, hoặc quá 90 ngày chưa đổi kèm bộ lọc theo nhóm.
 - **Trao đổi & Sao lưu Dữ liệu**:
   - Export/Import file sao lưu mã hóa `.vaultbak` cục bộ.
-  - Quét mã QR mã hóa trực tiếp giữa Desktop và Mobile (xác thực bằng PIN 4 chữ số, giải mã AES-256-GCM trên RAM).
+  - Quét mã QR mã hóa trực tiếp giữa Desktop và Mobile (xác thực bằng PIN 12 chữ số, giải mã AES-256-GCM trên RAM).
   - **Sao lưu Đám mây Cá nhân (Google Drive Encrypted Backup)**:
     - Sao lưu 1-chạm vào thư mục ẩn an toàn của người dùng (`appDataFolder`).
     - Xác thực OAuth 2.0 PKCE trực tiếp với Google, không qua máy chủ trung gian.
@@ -40,7 +40,7 @@ Mật khẩu chủ không bao giờ lưu trên đĩa. Toàn bộ cơ sở dữ l
 
 ### Yêu cầu
 - Node.js 18+
-- Rust 1.75+
+- Rust 1.88+
 - Windows: Strawberry Perl (để biên dịch OpenSSL / SQLCipher)
 
 ### Chạy chế độ Dev

@@ -27,13 +27,14 @@ import { analyzeVaultHealth } from '../utils/vaultHealth';
 import { normalizeCategoryKey } from '../utils/category';
 
 interface Props {
+  vault: ReturnType<typeof useVault>;
   onLock: (notice?: string) => void;
 }
 
-export default function DesktopDashboard({ onLock }: Props) {
-  const vault = useVault({ onLock });
+export default function DesktopDashboard({ vault, onLock }: Props) {
   const {
     entries,
+    loadError,
     search,
     setSearch,
     selectedEntry,
@@ -66,6 +67,7 @@ export default function DesktopDashboard({ onLock }: Props) {
     handleLock,
     handleDelete,
     copyToClipboard,
+    handleGeneratedPassword,
     handleImportEntry,
     handleAddNew,
   } = vault;
@@ -126,9 +128,7 @@ export default function DesktopDashboard({ onLock }: Props) {
       {showGenerator && (
         <PasswordGenerator
           onClose={() => setShowGenerator(false)}
-          onSelect={(pwd) => {
-            if (selectedEntry) setSelectedEntry({ ...selectedEntry, password: pwd });
-          }}
+          onSelect={handleGeneratedPassword}
         />
       )}
 
@@ -357,7 +357,15 @@ export default function DesktopDashboard({ onLock }: Props) {
 
         {/* Entries List */}
         <div className="flex-1 overflow-y-auto px-3 space-y-1 custom-scrollbar">
-          {filtered.length === 0 ? (
+          {loadError && (
+            <p
+              role="alert"
+              className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm break-words"
+            >
+              Không đọc được Vault. {loadError}
+            </p>
+          )}
+          {filtered.length === 0 && !loadError ? (
             <div className="text-center py-12 text-zinc-500 text-sm font-medium">
               Không tìm thấy mục nào.
             </div>
